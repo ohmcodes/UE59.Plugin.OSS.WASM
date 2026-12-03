@@ -5,12 +5,14 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "WasmOssHttp.h"
 #include "WasmOssTypes.h"
+#include "WasmOssAchievements.h"
 #include "WasmOssSubsystem.generated.h"
 
 class APlayerController;
 class FJsonObject;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWasmOssOnLoginChanged, const FWasmOssPlayer&, Player);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWasmOssOnAchievementUnlocked, const FWasmOssAchievement&, Achievement);
 
 /**
  * Client-side entry point to the OSSWASM backend. One per game instance.
@@ -33,6 +35,7 @@ public:
 	using FOnJoinTicket = TFunction<void(bool bSuccess, const FString& Address, const FString& Ticket, const FString& Error)>;
 	using FOnScore = TFunction<void(bool bSuccess, const FWasmOssLeaderboardEntry& Entry, bool bImproved, const FString& Error)>;
 	using FOnLeaderboard = TFunction<void(bool bSuccess, const TArray<FWasmOssLeaderboardEntry>& Entries, int32 Total, const FString& Error)>;
+	using FOnAchievements = TFunction<void(bool bSuccess, const TArray<FWasmOssAchievement>& Achievements, const FString& Error)>;
 	using FOnLoad = TFunction<void(bool bSuccess, const FString& Data, const FString& Error)>;
 
 	static UWasmOssSubsystem* Get(const UObject* WorldContextObject);
@@ -96,6 +99,25 @@ public:
 	void SubmitScore(const FString& Board, double Score, FOnScore&& OnComplete);
 	void GetLeaderboard(const FString& Board, int32 Limit, int32 Offset, FOnLeaderboard&& OnComplete);
 
+	// ---- Achievements ---------------------------------------------------------------------------------------------
+
+	/**
+	 * The game's achievements with this player's progress (anonymous = no progress). Icons come from the Achievement Set
+	 * in Project Settings. Unlocks that happened since the last call (or watch tick) fire OnAchievementUnlocked.
+	 */
+	void GetAchievements(FOnAchievements&& OnComplete);
+
+	/** Polls GetAchievements every Seconds while logged in, so unlocks the dedicated server awarded show up (toasts). */
+	UFUNCTION(BlueprintCallable, Category = "OSS WASM")
+	void StartAchievementWatch(float Seconds = 10.f);
+
+	UFUNCTION(BlueprintCallable, Category = "OSS WASM")
+	void StopAchievementWatch();
+
+	/** The first call after a login only records what was already unlocked; later calls report new unlocks here. */
+	UPROPERTY(BlueprintAssignable, Category = "OSS WASM")
+	FWasmOssOnAchievementUnlocked OnAchievementUnlocked;
+
 	// ---- Cloud saves ----------------------------------------------------------------------------------------------
 
 	/** Stores Data (any string; binary should be base64) in the player's cloud slot. Requires login. */
@@ -129,6 +151,12 @@ private:
 	double ProviderDeadline = 0.0;
 	bool bProviderPollInFlight = false;
 	FTSTicker::FDelegateHandle ProviderTicker;
+
+	TSet<FString> KnownUnlocked;
+	FString KnownUnlockedPlayer;
+	bool bAchievementBaseline = false;
+	bool bAchievementPollInFlight = false;
+	FTSTicker::FDelegateHandle AchievementTicker;
 
 	void LoadLocalState();
 	void SaveLocalState() const;

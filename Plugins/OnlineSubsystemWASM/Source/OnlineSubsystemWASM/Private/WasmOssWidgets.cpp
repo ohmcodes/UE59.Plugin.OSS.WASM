@@ -3,6 +3,7 @@
 
 #include "WasmOssServerBrowserWidget.h"
 #include "WasmOssLeaderboardWidget.h"
+#include "WasmOssAchievements.h"
 #include "WasmOssMainMenuWidget.h"
 #include "WasmOssMenuPlayerController.h"
 #include "WasmOssSettings.h"
@@ -495,6 +496,14 @@ void UWasmOssMainMenuWidget::NativeOnInitialized()
 	{
 		Button_Leaderboard->OnClicked.AddUniqueDynamic(this, &ThisClass::ShowLeaderboard);
 	}
+	if (Button_Achievements)
+	{
+		Button_Achievements->OnClicked.AddUniqueDynamic(this, &ThisClass::ShowAchievements);
+	}
+	if (Page_Achievements)
+	{
+		Page_Achievements->OnBackRequested.AddUniqueDynamic(this, &ThisClass::ShowHome);
+	}
 	if (Button_Quit)
 	{
 #if PLATFORM_WASM
@@ -654,6 +663,15 @@ void UWasmOssMainMenuWidget::ShowLeaderboard()
 	{
 		Switcher_Pages->SetActiveWidget(Page_Leaderboard);
 		Page_Leaderboard->Refresh();
+	}
+}
+
+void UWasmOssMainMenuWidget::ShowAchievements()
+{
+	if (Switcher_Pages && Page_Achievements)
+	{
+		Switcher_Pages->SetActiveWidget(Page_Achievements);
+		Page_Achievements->Refresh();
 	}
 }
 

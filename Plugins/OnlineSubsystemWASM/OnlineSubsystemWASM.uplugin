@@ -17,6 +17,11 @@
 			"Name": "OnlineSubsystemWASM",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "OnlineSubsystemWASMEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	]
 }

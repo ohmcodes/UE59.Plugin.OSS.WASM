@@ -96,7 +96,10 @@ machine and relays only to loopback and private (LAN) addresses.
 The page on itch.io is HTTPS, so everything it talks to must be HTTPS / WSS with a valid certificate:
 
 1. **Backend** on HTTPS (guide 01, Nginx Proxy Manager or Cloudflare Tunnel). Set the plugin's `BackendUrl` to it.
-2. **Relay** on WSS, next to your dedicated servers, allowed to reach them and to accept the itch.io page:
+2. **Relay.** Easiest: the **backend already contains the relay** (`wss://<your backend>/udp`, on by default). It only
+   forwards to servers currently registered with the backend and accepts the itch.io origins, so there is nothing
+   extra to run; use `-WebRelay=api.yourdomain.com:443` in step 3. Needs WebSocket support in the proxy (backend
+   guide 01). Alternative, a separate Python relay (e.g. a different machine), on WSS next to your dedicated servers:
 
    ```powershell
    & $py -I ws_relay.py --bind 0.0.0.0 --port 8889 --allow <server network, e.g. 192.168.1.0/24> `
@@ -105,9 +108,12 @@ The page on itch.io is HTTPS, so everything it talks to must be HTTPS / WSS with
 
    (or terminate TLS in Nginx Proxy Manager / Cloudflare Tunnel and forward WebSockets to the relay).
 3. Tell the game where the relay is: **Project Settings → Platforms → Wasm → Page Args**, append
-   `-WebRelay=relay.example.com:443`, and keep the default `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25 -NoLogThread`.
-4. Servers register the address **the relay** reaches (`-WasmOssPublicAddress=192.168.1.20:7777` if the relay is on the
-   same LAN).
+   `-WebRelay=api.yourdomain.com:443` (the backend host when using the built-in relay), and keep the default `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25 -NoLogThread`.
+4. Servers register the address **the relay** reaches. With the built-in relay that is the address the *backend* can
+   reach (a Docker container on the same host/LAN as the server: the LAN address, e.g.
+   `-WasmOssPublicAddress=192.168.1.20:7777`; the container usually can't use `127.0.0.1` for this). The relay only
+   accepts IPv4 `host:port` that a registered server lists (a host name is resolved). Windows clients use the same
+   address directly, so with home hosting see guide 07 §4 (relay-only address, ROADMAP A5).
 5. Package **Shipping**, zip the contents of `Packaged\Wasm`, upload as an HTML project on itch.io, and turn on
    **Edit game → Embed options → SharedArrayBuffer support** (check it stayed on after saving).
 

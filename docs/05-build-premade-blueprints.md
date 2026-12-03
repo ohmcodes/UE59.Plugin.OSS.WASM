@@ -1,5 +1,13 @@
 # 05 – Build the premade Blueprints
 
+> **Generated for you (2026-12-03).** The plugin ships these assets already, in `Plugins/OnlineSubsystemWASM/Content`
+> (`Widgets/`, `Maps/Lvl_WasmOss_MainMenu`). Row classes, the menu class and the game mode are wired up. To regenerate
+> them (close the editor first): `scripts/build-blueprints.ps1` keeps existing assets, `-Force` rebuilds all (this
+> overwrites your layout changes). The generator is the editor-only commandlet `WasmOssBuildAssets`
+> (module `OnlineSubsystemWASMEditor`, never packaged). What is **not** automatic: the project settings in section 7
+> (Game Default Map, packaging list). Achievement widgets (`WBP_WasmOss_Achievements`, `AchievementRow`, `AchievementToast`) are in guide 08. The rest of this guide is the reference for what the assets contain, and for
+> building your own styled versions by hand.
+
 The plugin ships C++ base classes that hold all the behaviour: login, refresh, join (ticket + travel), the
 leaderboard and page switching. You build the Blueprints on top of them; they only add the **layout**. A widget the
 base class needs is found **by its name**, so the names below must match exactly (the editor tells you when a

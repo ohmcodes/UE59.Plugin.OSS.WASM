@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "WasmOssTypes.h"
+#include "WasmOssAchievements.h"
 #include "WasmOssMainMenuWidget.generated.h"
 
 class UButton;
@@ -41,6 +42,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "OSS WASM")
 	void ShowLeaderboard();
 
+	UFUNCTION(BlueprintCallable, Category = "OSS WASM")
+	void ShowAchievements();
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
@@ -75,6 +79,9 @@ protected:
 	TObjectPtr<UButton> Button_Leaderboard;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> Button_Achievements;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> Button_Quit;
 
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -82,6 +89,9 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UWasmOssLeaderboardWidget> Page_Leaderboard;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWasmOssAchievementsWidget> Page_Achievements;
 
 private:
 	UFUNCTION()

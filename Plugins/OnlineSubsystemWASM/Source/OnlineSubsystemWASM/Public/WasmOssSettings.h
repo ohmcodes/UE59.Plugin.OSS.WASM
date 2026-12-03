@@ -35,6 +35,20 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Login Providers")
 	bool bEnableItchLogin = false;
 
+	/**
+	 * Id of this game on the backend (letters, digits, _ . -). Achievements are stored per game; it must match the game id
+	 * of your SERVER_KEYS / DEV_KEYS entries ("mygame@secret"). "default" for a single-game backend.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Achievements")
+	FString GameId = TEXT("default");
+
+	/**
+	 * The game's achievement list (icons + texts for the UI, and what gets published to the backend). Add its folder to
+	 * Project Settings > Packaging > Additional Asset Directories to Cook, or the packaged game can't find the icons.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Achievements", meta = (AllowedClasses = "/Script/OnlineSubsystemWASM.WasmOssAchievementSet"))
+	FSoftObjectPath AchievementSet;
+
 	/** In Play In Editor, give every PIE instance its own guest player so multiplayer tests see different players. */
 	UPROPERTY(Config, EditAnywhere, Category = "Testing")
 	bool bUniquePlayerPerPIEInstance = true;

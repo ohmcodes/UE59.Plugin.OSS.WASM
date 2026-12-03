@@ -68,6 +68,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "OSS WASM|Server")
 	void SetListedState(const FString& State);
 
+	using FOnAchievementResult = TFunction<void(bool bSuccess, const TArray<FString>& UnlockedIds, const FString& Error)>;
+
+	/**
+	 * Reports a stat for a verified player. Delta adds, otherwise Value sets. The backend evaluates the conditions of the
+	 * published achievement list and returns the achievements that became unlocked. Stats no achievement uses are rejected.
+	 */
+	void ReportStat(const APlayerController* PlayerController, const FString& Stat, double Amount, bool bIsDelta, FOnAchievementResult&& OnComplete);
+
+	/** Unlocks one achievement of the published list for a verified player (idempotent). */
+	void UnlockAchievement(const APlayerController* PlayerController, const FString& AchievementId, FOnAchievementResult&& OnComplete);
+
 	/**
 	 * Submits a score for a connected, verified player (server-authoritative scores: the client can't fake them).
 	 * Fails if the player joined without a valid join ticket.
