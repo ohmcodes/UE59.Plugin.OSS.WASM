@@ -43,6 +43,10 @@ struct ONLINESUBSYSTEMWASM_API FWasmOssAchievement
 	UPROPERTY(BlueprintReadOnly, Category = "OSS WASM")
 	bool bUnlocked = false;
 
+	/** Percent (0-100) of this game's players who have unlocked it. */
+	UPROPERTY(BlueprintReadOnly, Category = "OSS WASM")
+	float RarityPercent = 0.f;
+
 	/** Only for conditions of the form "stat at least N" (shows a progress bar). */
 	UPROPERTY(BlueprintReadOnly, Category = "OSS WASM")
 	bool bHasProgress = false;
@@ -141,7 +145,7 @@ public:
 
 // ---- Premade widgets -------------------------------------------------------------------------------------------------
 
-/** One achievement line. Required: Text_Title. Optional: Text_Description, Text_Points, Image_Icon, ProgressBar_Progress, Text_Progress. */
+/** One achievement line. Required: Text_Title. Optional: Text_Description, Text_Points, Text_Rarity, Image_Icon, ProgressBar_Progress, Text_Progress. */
 UCLASS(Abstract)
 class ONLINESUBSYSTEMWASM_API UWasmOssAchievementRowWidget : public UUserWidget
 {
@@ -170,6 +174,9 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Text_Points;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Text_Rarity;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> Image_Icon;

@@ -70,6 +70,7 @@ can only touch the game of its own key. Unlocking twice does nothing.
 ## Limits and notes
 
 - Max 500 achievements per game; title 80, description 300 characters.
-- Rarity ("12% of players") and server-less (client) awarding are not built; clients are read-only on purpose.
+- **Rarity:** each achievement carries `rarity`, the percent of the game's players who unlocked it (players = anyone with a stat or an unlock for this game; the list response also has `players`). Row widgets show it in an optional `Text_Rarity`; Blueprint field *Rarity Percent*.
+- Client-side awarding is not built; clients are read-only on purpose.
 - Removing an achievement from the list hides it; players keep the unlock record if you add the same id back.
 - Direct JSON/REST use: see the backend README, section *Achievements*.

@@ -191,6 +191,9 @@ void UWasmOssSubsystem::GetAchievements(FOnAchievements&& OnComplete)
 				Text.Reset();
 				(*Obj)->TryGetStringField(TEXT("description"), Text);
 				A.Description = FText::FromString(Text);
+				double Rarity = 0.0;
+				(*Obj)->TryGetNumberField(TEXT("rarity"), Rarity);
+				A.RarityPercent = float(Rarity);
 				(*Obj)->TryGetBoolField(TEXT("hidden"), A.bHidden);
 				(*Obj)->TryGetNumberField(TEXT("points"), A.Points);
 				(*Obj)->TryGetBoolField(TEXT("unlocked"), A.bUnlocked);
@@ -344,6 +347,7 @@ void UWasmOssAchievementRowWidget::SetAchievement(const FWasmOssAchievement& New
 	Achievement = NewAchievement;
 	if (Text_Title) { Text_Title->SetText(NewAchievement.Title); }
 	if (Text_Description) { Text_Description->SetText(NewAchievement.Description); }
+	if (Text_Rarity) { Text_Rarity->SetText(FText::Format(LOCTEXT("Rarity", "{0}% of players"), FText::AsNumber(NewAchievement.RarityPercent, &FNumberFormattingOptions().SetMaximumFractionalDigits(1)))); }
 	if (Text_Points) { Text_Points->SetText(FText::Format(LOCTEXT("Points", "{0} pts"), NewAchievement.Points)); }
 	if (Image_Icon)
 	{

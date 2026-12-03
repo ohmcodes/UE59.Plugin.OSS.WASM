@@ -333,6 +333,7 @@ int32 UWasmOssBuildAssetsCommandlet::Main(const FString& Params)
 		AddH(H, Right, false, 1.f, FMargin(12, 0, 0, 0));
 		AddV(Right, Text(T, TEXT("0 pts"), 14, TEXT("Text_Points")), false, FMargin(0));
 		AddV(Right, Text(T, TEXT(""), 12, TEXT("Text_Progress")), false, FMargin(0));
+		AddV(Right, Text(T, TEXT(""), 12, TEXT("Text_Rarity")), false, FMargin(0));
 	});
 	UWidgetBlueprint* AchPage = MakeWidget(TEXT("WBP_WasmOss_Achievements"), UWasmOssAchievementsWidget::StaticClass(), [](UWidgetTree* T)
 	{
