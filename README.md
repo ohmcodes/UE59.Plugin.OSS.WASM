@@ -28,6 +28,7 @@ A full sample game (Third Person, web client + dedicated server) is in
 | 07 | [How it fits together: architecture, cross-play (PC + browser), and why not Steam/EOS](docs/07-architecture-and-crossplay.md) |
 | 08 | [Achievements](docs/08-achievements.md) |
 | 09 | [Hosted backend quick start (using someone else's backend: Game ID, server keys, dev key)](docs/09-hosted-backend-quick-start.md) |
+| 10 | [Register a server and test it without packaging (editor exe, console commands)](docs/10-test-without-packaging.md) |
 
 ## Requirements
 - Unreal Engine 5.9 (tested with 5.9 Preview 2 source build), C++ project.

@@ -38,6 +38,8 @@ namespace WasmOssConsole
 		return Subsystem;
 	}
 
+	static void Login(UWorld* World, const FString& Name, TFunction<void()>&& Then);
+
 	static void Join(UWorld* World, const FWasmOssServerInfo& Server)
 	{
 		UWasmOssSubsystem* Subsystem = Oss(World);
@@ -46,6 +48,18 @@ namespace WasmOssConsole
 			return;
 		}
 		TWeakObjectPtr<UWorld> WeakWorld(World);
+		if (!Subsystem->IsLoggedIn())
+		{
+			// Joining needs a player token: log in as a guest first (console commands cannot wait between each other).
+			Login(World, FString(), [WeakWorld, Server]()
+			{
+				if (UWorld* W = WeakWorld.Get())
+				{
+					Join(W, Server);
+				}
+			});
+			return;
+		}
 		Say(FString::Printf(TEXT("Joining %s (%s)..."), *Server.Name, *Server.ConnectUrl));
 		Subsystem->RequestJoinTicket(Server.Id, [WeakWorld](bool bOk, const FString& Address, const FString& Ticket, const FString& Error)
 		{

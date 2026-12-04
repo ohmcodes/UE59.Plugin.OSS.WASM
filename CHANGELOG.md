@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- Guide 10: register a server on the backend and test server + client straight from the engine, without packaging.
+- Console `wasmoss.Join` logs in as a guest first when not logged in.
 - Hosted (multi-tenant) backend support:
   - `Game Id` (Backend category) and optional `Build Key` settings, with `-WasmOssGameId=` / `-WasmOssBuildKey=` overrides.
   - `X-Game-Id` and `X-Build-Key` on every backend request through one helper, `WasmOssHttp::AddGameHeaders`
