@@ -87,6 +87,7 @@ void UWasmOssServerSubsystem::SubmitScoreForPlayer(const APlayerController* Play
 	Body->SetNumberField(TEXT("score"), Score);
 	Body->SetStringField(TEXT("playerId"), PlayerId);
 	TMap<FString, FString> Headers{ { TEXT("Content-Type"), TEXT("application/json") }, { TEXT("x-server-id"), ServerId }, { TEXT("x-server-token"), ServerToken } };
+	WasmOssHttp::AddGameHeaders(Headers);
 	WasmOssHttp::Send(TEXT("POST"), GetDefault<UWasmOssSettings>()->GetEffectiveBackendUrl() + TEXT("/v1/leaderboards/") + FGenericPlatformHttp::UrlEncode(Board) + TEXT("/scores"),
 		Headers, ServerToJson(Body), GetDefault<UWasmOssSettings>()->RequestTimeoutSeconds,
 		[Callback = MoveTemp(OnComplete)](const FWasmOssHttpResponse& Response)
@@ -121,22 +122,32 @@ void UWasmOssServerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	ServerKey = ServerOption(TEXT("WasmOssServerKey="), TEXT("OSSWASM_SERVER_KEY"));
 	if (ServerKey.IsEmpty())
 	{
-		ServerKey = TEXT("dev-server-key");
-		UE_LOG(LogOssWasm, Warning, TEXT("No -WasmOssServerKey= / OSSWASM_SERVER_KEY: using the backend's development key"));
+		// The literal development key exists only on a self-hosted backend, for the "default" game. A game of a hosted
+		// backend needs its own key from the developer portal; guessing one would only produce rejected requests.
+		if (GetDefault<UWasmOssSettings>()->GetEffectiveGameId() == TEXT("default"))
+		{
+			ServerKey = TEXT("dev-server-key");
+			UE_LOG(LogOssWasm, Warning, TEXT("No -WasmOssServerKey= / OSSWASM_SERVER_KEY: using the backend's development key (game id \"default\" only)"));
+		}
+		else
+		{
+			bNoRegister = true;
+			UE_LOG(LogOssWasm, Error, TEXT("No -WasmOssServerKey=/OSSWASM_SERVER_KEY: this game id needs its own server key from the developer portal. The server will not register."));
+		}
 	}
 	PublicAddress = ServerOption(TEXT("WasmOssPublicAddress="), TEXT("OSSWASM_PUBLIC_ADDRESS"));
 	ServerName = ServerOption(TEXT("WasmOssServerName="), TEXT("OSSWASM_SERVER_NAME"));
 	Region = ServerOption(TEXT("WasmOssRegion="), TEXT("OSSWASM_REGION"), TEXT("local"));
 	MaxPlayersOverride = FCString::Atoi(*ServerOption(TEXT("WasmOssMaxPlayers="), TEXT("OSSWASM_MAX_PLAYERS"), TEXT("0")));
 	bRequireTicket = FParse::Param(FCommandLine::Get(), TEXT("WasmOssRequireTicket")) || FPlatformMisc::GetEnvironmentVariable(TEXT("OSSWASM_REQUIRE_TICKET")) == TEXT("1");
-	bNoRegister = FParse::Param(FCommandLine::Get(), TEXT("WasmOssNoRegister"));
+	bNoRegister = bNoRegister || FParse::Param(FCommandLine::Get(), TEXT("WasmOssNoRegister"));
 
 	PostLoginHandle = FGameModeEvents::GameModePostLoginEvent.AddUObject(this, &UWasmOssServerSubsystem::OnPostLogin);
 	LogoutHandle = FGameModeEvents::GameModeLogoutEvent.AddUObject(this, &UWasmOssServerSubsystem::OnLogout);
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UWasmOssServerSubsystem::Tick), 1.f);
 
-	UE_LOG(LogOssWasm, Log, TEXT("OSS WASM server: backend %s, region %s%s%s"),
-		*GetDefault<UWasmOssSettings>()->GetEffectiveBackendUrl(), *Region,
+	UE_LOG(LogOssWasm, Log, TEXT("OSS WASM server: backend %s, game %s, region %s%s%s"),
+		*GetDefault<UWasmOssSettings>()->GetEffectiveBackendUrl(), *GetDefault<UWasmOssSettings>()->GetEffectiveGameId(), *Region,
 		bRequireTicket ? TEXT(", join tickets required") : TEXT(""), bNoRegister ? TEXT(", not registering") : TEXT(""));
 }
 
@@ -150,6 +161,7 @@ void UWasmOssServerSubsystem::Deinitialize()
 	{
 		// Fire and forget; if it doesn't arrive the backend drops the server after its TTL.
 		TMap<FString, FString> Headers{ { TEXT("x-server-token"), ServerToken } };
+		WasmOssHttp::AddGameHeaders(Headers);
 		WasmOssHttp::Send(TEXT("DELETE"), GetDefault<UWasmOssSettings>()->GetEffectiveBackendUrl() + TEXT("/v1/servers/") + ServerId,
 			Headers, FString(), 3.f, [](const FWasmOssHttpResponse&) {});
 		UE_LOG(LogOssWasm, Log, TEXT("Unregistered server %s"), *ServerId);
@@ -237,6 +249,7 @@ void UWasmOssServerSubsystem::TryRegister()
 	}
 
 	TMap<FString, FString> Headers{ { TEXT("Content-Type"), TEXT("application/json") }, { TEXT("x-server-key"), ServerKey } };
+	WasmOssHttp::AddGameHeaders(Headers);
 	bRequestInFlight = true;
 	TWeakObjectPtr<UWasmOssServerSubsystem> WeakThis(this);
 	WasmOssHttp::Send(TEXT("POST"), GetDefault<UWasmOssSettings>()->GetEffectiveBackendUrl() + TEXT("/v1/servers/register"), Headers,
@@ -279,6 +292,7 @@ void UWasmOssServerSubsystem::SendHeartbeat()
 	}
 
 	TMap<FString, FString> Headers{ { TEXT("Content-Type"), TEXT("application/json") }, { TEXT("x-server-token"), ServerToken } };
+	WasmOssHttp::AddGameHeaders(Headers);
 	bRequestInFlight = true;
 	TWeakObjectPtr<UWasmOssServerSubsystem> WeakThis(this);
 	WasmOssHttp::Send(TEXT("POST"), GetDefault<UWasmOssSettings>()->GetEffectiveBackendUrl() + TEXT("/v1/servers/") + ServerId + TEXT("/heartbeat"),
@@ -347,6 +361,7 @@ void UWasmOssServerSubsystem::OnPostLogin(AGameModeBase* GameMode, APlayerContro
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("ticket"), Ticket);
 	TMap<FString, FString> Headers{ { TEXT("Content-Type"), TEXT("application/json") }, { TEXT("x-server-token"), ServerToken } };
+	WasmOssHttp::AddGameHeaders(Headers);
 	TWeakObjectPtr<UWasmOssServerSubsystem> WeakThis(this);
 	TWeakObjectPtr<APlayerController> WeakPlayer(NewPlayer);
 	WasmOssHttp::Send(TEXT("POST"), GetDefault<UWasmOssSettings>()->GetEffectiveBackendUrl() + TEXT("/v1/servers/") + ServerId + TEXT("/verify-ticket"),

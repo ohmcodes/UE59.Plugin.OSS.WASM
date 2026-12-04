@@ -351,6 +351,32 @@ Clients see it in `FWasmOssServerInfo::Mode` / `State` (the next heartbeat sends
 | What the backend has | `Invoke-RestMethod http://localhost:3000/v1/servers`, `/v1/leaderboards/<board>` |
 | Logs | Category `LogOssWasm`; `-LogCmds="LogOssWasm Verbose"` prints every request. In the browser: F12 → Console. |
 
+## 5b. How requests are built (headers, tokens, renewal)
+
+One helper builds the headers every backend request shares: `WasmOssHttp::AddGameHeaders()` adds `X-Game-Id` (from
+`UWasmOssSettings::GetEffectiveGameId()`, i.e. `-WasmOssGameId=` else Project Settings) and, when set, `X-Build-Key`.
+Client calls (`UWasmOssSubsystem::CallBackend`, so every node and your own endpoints), the dedicated server's register,
+heartbeat, delete, verify-ticket, score and achievement calls, and the editor's publish tool all use it. Secrets are added
+by their callers only (`x-server-key`, `x-server-token`, `x-dev-key`, the player's `Authorization`). If your own code
+sends a request with `WasmOssHttp::Send`, call `AddGameHeaders` on the header map first.
+
+Player credentials, client side:
+
+1. Guest or provider login returns `token` (short-lived), `expiresIn` and `install {id, secret}`. The plugin keeps the
+   token in memory and the install in a save slot `WasmOssInstall_<GameId>_<device hash>` (`UWasmOssInstallSave`;
+   browser storage on the web, `Saved/SaveGames` on PC). The secret is never logged and never in a project setting.
+2. Before a request that carries the token, if the token expires within 60 s, the plugin calls `POST /v1/auth/refresh`
+   with the install credential, then sends the request. A `401` answer does the same once and re-sends the request once.
+   One request never causes more than one renewal. Concurrent requests share one renewal.
+3. If the backend refuses the renewal (4xx other than 429: revoked, game suspended, unknown install), the credential is
+   deleted. A guest is logged in again once; a provider (itch.io) login can't be redone silently, so the player is
+   logged out (`OnLoginChanged` with an empty player) and the request fails with the backend's message. A network error
+   or 5xx keeps the credential and just fails the request.
+4. `ResumeSession()` renews the saved login at start-up without a login call; the premade main menu does this first.
+
+Dedicated server: no player tokens. It sends `X-Game-Id` plus its secret key (`-WasmOssServerKey=` or
+`OSSWASM_SERVER_KEY`); without a key only Game Id `default` falls back to `dev-server-key`.
+
 ## 6. API reference (quick)
 
 **Client – `UWasmOssSubsystem`** (`UWasmOssSubsystem::Get(WorldContext)`; Blueprint: async nodes in *OSS WASM*)
@@ -358,6 +384,7 @@ Clients see it in `FWasmOssServerInfo::Mode` / `State` (the next heartbeat sends
 | C++ | Blueprint | Needs login |
 |---|---|---|
 | `LoginAsGuest(Name, cb)` | Login As Guest | – |
+| `ResumeSession(cb)` | (menu does it) | – |
 | `IsLoggedIn()`, `GetPlayer()`, `GetBackendUrl()`, `OnLoginChanged` | same names | – |
 | `GetServerList(Region, bIncludeFull, cb)` | Get Server List | no |
 | `RequestJoinTicket(ServerId, cb)` + `TravelToServer(PC, Address, Ticket)` | Join Server | yes |

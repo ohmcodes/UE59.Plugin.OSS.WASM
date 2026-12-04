@@ -58,6 +58,13 @@ public:
 	 */
 	void LoginWithProvider(const FString& Provider, FOnLogin&& OnComplete);
 
+	/**
+	 * Resumes the previous login without asking the player: renews the token with the install credential saved on this
+	 * device. Calls back with false (no login change) when nothing is saved or the backend refuses; then use
+	 * LoginAsGuest / LoginWithProvider as usual. The premade main menu tries this first when Auto Login is on.
+	 */
+	void ResumeSession(FOnLogin&& OnComplete);
+
 	/** Stops waiting for a provider login (its callback then reports failure). */
 	void CancelProviderLogin();
 
@@ -129,6 +136,8 @@ public:
 	/**
 	 * Calls any backend path (e.g. "/v1/my-endpoint") with a JSON body. bWithPlayerToken adds the
 	 * Authorization header. Use this to build your own functions on top of the plugin.
+	 * Every call also carries X-Game-Id / X-Build-Key. With the player token, the token is renewed first when it is about
+	 * to expire, and a 401 answer triggers one renewal and one retry of the request.
 	 */
 	void CallBackend(const FString& Verb, const FString& Path, const FString& JsonBody, bool bWithPlayerToken, WasmOssHttp::FOnComplete&& OnComplete) const;
 
@@ -141,7 +150,18 @@ public:
 	static FWasmOssLeaderboardEntry LeaderboardEntryFromJson(const FJsonObject& Json);
 
 private:
-	bool ApplyLoginJson(const TSharedPtr<FJsonObject>& Json);
+	using FRefreshDone = TFunction<void(bool bOk, const FWasmOssHttpResponse& Failure)>;
+
+	bool ApplyLoginJson(const TSharedPtr<FJsonObject>& Json, const FString& Provider);
+	void SendBackend(const FString& Verb, const FString& Path, const FString& JsonBody, bool bWithPlayerToken, bool bMayRetry, WasmOssHttp::FOnComplete OnComplete);
+	bool HasInstall() const { return !InstallId.IsEmpty() && !InstallSecret.IsEmpty(); }
+	bool TokenNeedsRefresh() const;
+	void RefreshToken(FRefreshDone&& Then, bool bGuestFallback);
+	void FinishRefresh(bool bOk, const FWasmOssHttpResponse& Failure);
+	void ForgetInstall();
+	FString InstallSlotName() const;
+	void LoadInstall();
+	void SaveInstall() const;
 	void PollProviderLogin();
 	void FinishProviderLogin(bool bSuccess, const FString& Error);
 
@@ -165,6 +185,15 @@ private:
 
 	FString DeviceId;
 	FString PlayerToken;
+	/** FPlatformTime::Seconds() when PlayerToken expires (0 = unknown). */
+	double TokenExpiresAt = 0.0;
+	/** Install credential (secret). Never logged. */
+	FString InstallId;
+	FString InstallSecret;
+	/** "guest" or the provider of the current login. */
+	FString LoginProvider;
+	bool bRefreshInFlight = false;
+	TArray<FRefreshDone> RefreshWaiters;
 	FWasmOssPlayer Player;
 	FString SavedDisplayName;
 };

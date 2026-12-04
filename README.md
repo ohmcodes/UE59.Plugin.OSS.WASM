@@ -8,7 +8,9 @@ native platform too.
 - **Blueprint nodes** for everything (Login As Guest, Get Server List, Join Server, Submit Score, Get Leaderboard,
   Save/Load Game To Cloud, Call Backend), plus a C++ API you can extend.
 - **Works in the browser:** UE 5.9 turns engine HTTP off on Wasm; the plugin uses the browser's `fetch()` there.
-- **Your infrastructure:** you run the backend (one Docker container) on your own server and domain.
+- **Your infrastructure:** you run the backend (one Docker container) on your own server and domain, or use a hosted
+  backend with your own Game ID (guide 09). Only public values (Backend Url, Game ID, Build Key) go into the game;
+  server and dev keys never do.
 
 This repo is also a small C++ host project (`UE59PluginOSSWASM.uproject`) used to develop the plugin.
 A full sample game (Third Person, web client + dedicated server) is in
@@ -24,6 +26,8 @@ A full sample game (Third Person, web client + dedicated server) is in
 | 05 | [Build the premade Blueprints](docs/05-build-premade-blueprints.md) |
 | 06 | [Developer guide: client and server, Blueprint and C++](docs/06-developer-guide.md) |
 | 07 | [How it fits together: architecture, cross-play (PC + browser), and why not Steam/EOS](docs/07-architecture-and-crossplay.md) |
+| 08 | [Achievements](docs/08-achievements.md) |
+| 09 | [Hosted backend quick start (using someone else's backend: Game ID, server keys, dev key)](docs/09-hosted-backend-quick-start.md) |
 
 ## Requirements
 - Unreal Engine 5.9 (tested with 5.9 Preview 2 source build), C++ project.

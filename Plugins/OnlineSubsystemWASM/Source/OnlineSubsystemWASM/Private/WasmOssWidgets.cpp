@@ -531,10 +531,18 @@ void UWasmOssMainMenuWidget::NativeConstruct()
 	Super::NativeConstruct();
 	ShowHome();
 	ShowPlayer();
-	const UWasmOssSubsystem* Subsystem = UWasmOssSubsystem::Get(this);
+	UWasmOssSubsystem* Subsystem = UWasmOssSubsystem::Get(this);
 	if (bAutoLogin && Subsystem && !Subsystem->IsLoggedIn())
 	{
-		Login();
+		// Pick up the saved login first (also restores an itch.io login); log in as a guest when there is none.
+		TWeakObjectPtr<UWasmOssMainMenuWidget> WeakLogin(this);
+		Subsystem->ResumeSession([WeakLogin](bool bOk, const FWasmOssPlayer&, const FString&)
+		{
+			if (UWasmOssMainMenuWidget* Menu = WeakLogin.Get(); Menu && !bOk)
+			{
+				Menu->Login();
+			}
+		});
 	}
 	if (Button_ItchLogin && GetDefault<UWasmOssSettings>()->bEnableItchLogin)
 	{

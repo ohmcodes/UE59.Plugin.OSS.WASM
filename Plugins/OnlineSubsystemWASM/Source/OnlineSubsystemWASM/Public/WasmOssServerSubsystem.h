@@ -20,7 +20,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FWasmOssOnPlayerVerified, APlayer
  *
  * Configure with command-line options or environment variables (command line wins):
  *  -WasmOssBackendUrl=       (or Project Settings)          backend URL
- *  -WasmOssServerKey=        OSSWASM_SERVER_KEY             one of the backend's SERVER_KEYS (dev default: dev-server-key)
+ *  -WasmOssGameId=           (or Project Settings)          public Game ID sent as X-Game-Id (hosted backend; "default" for self-host)
+ *  -WasmOssBuildKey=         (or Project Settings)          optional public build key sent as X-Build-Key
+ *  -WasmOssServerKey=        OSSWASM_SERVER_KEY             this server's SECRET key (hosted: oss_srv_..., one per server; self-host: one of
+ *                                                           SERVER_KEYS). Without it only game id "default" falls back to dev-server-key.
  *  -WasmOssPublicAddress=    OSSWASM_PUBLIC_ADDRESS         host:port players reach (default 127.0.0.1:<listen port>)
  *  -WasmOssServerName=       OSSWASM_SERVER_NAME
  *  -WasmOssRegion=           OSSWASM_REGION                 default "local"

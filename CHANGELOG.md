@@ -1,0 +1,23 @@
+# Changelog
+
+## Unreleased
+
+### Added
+- Hosted (multi-tenant) backend support:
+  - `Game Id` (Backend category) and optional `Build Key` settings, with `-WasmOssGameId=` / `-WasmOssBuildKey=` overrides.
+  - `X-Game-Id` and `X-Build-Key` on every backend request through one helper, `WasmOssHttp::AddGameHeaders`
+    (client calls, dedicated server calls, server achievements, the publish commandlet).
+  - Install credential from login kept in a save slot per game; player token renewed before it expires and once after a
+    401 (`POST /v1/auth/refresh`); guest login again when the renewal is refused; `ResumeSession()`.
+  - Publish commandlet / `publish-achievements.ps1` take `-GameId`.
+  - Guide 09, hosted backend quick start.
+
+### Changed
+- The `Game Id` setting moved from the Achievements to the Backend category (same property, existing configs keep working).
+- The dedicated server falls back to `dev-server-key` only for game id `default`; any other game id without a server key
+  logs an error and does not register.
+- A Game ID or Build Key that looks like a secret (`oss_srv_`, `oss_dev_`, `oss_ins_`) is refused and logged.
+
+### Known gaps
+- Web (Wasm) clients on a hosted backend: set `-WebRelay=<host>:443/g/<game id>` (backend accepts `/g/<id>/udp`). Not tried in a browser yet.
+- Compiled (Win64 editor, Wasm game). Not run against a live hosted backend yet.

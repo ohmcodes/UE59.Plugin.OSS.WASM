@@ -98,6 +98,7 @@ void UWasmOssSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	LoadLocalState();
+	LoadInstall();
 	UE_LOG(LogOssWasm, Log, TEXT("OSS WASM ready, backend %s"), *GetBackendUrl());
 }
 
@@ -136,6 +137,52 @@ FString UWasmOssSubsystem::MakeDeviceId()
 #endif
 	// Browser (and fallback): a random id kept in this site's browser storage (or the save folder).
 	return TEXT("web-") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+}
+
+FString UWasmOssSubsystem::InstallSlotName() const
+{
+	// Game id + device identity (so PIE instances and -WasmOssGuestSuffix= clients keep separate installs). Only
+	// characters that are safe in a file name; the game id is already limited to letters, digits and _ . -.
+	FString GameId = GetDefault<UWasmOssSettings>()->GetEffectiveGameId();
+	for (TCHAR& Char : GameId)
+	{
+		if (!FChar::IsAlnum(Char) && Char != TEXT('-') && Char != TEXT('_') && Char != TEXT('.'))
+		{
+			Char = TEXT('_');
+		}
+	}
+	return FString::Printf(TEXT("WasmOssInstall_%s_%s"), *GameId, *FMD5::HashAnsiString(*GetDeviceIdForRequests()).Left(8));
+}
+
+void UWasmOssSubsystem::LoadInstall()
+{
+	if (const UWasmOssInstallSave* Saved = Cast<UWasmOssInstallSave>(UGameplayStatics::LoadGameFromSlot(InstallSlotName(), 0)))
+	{
+		InstallId = Saved->InstallId;
+		InstallSecret = Saved->InstallSecret;
+		LoginProvider = Saved->Provider;
+	}
+}
+
+void UWasmOssSubsystem::SaveInstall() const
+{
+	if (!HasInstall())
+	{
+		UGameplayStatics::DeleteGameInSlot(InstallSlotName(), 0);
+		return;
+	}
+	UWasmOssInstallSave* Save = Cast<UWasmOssInstallSave>(UGameplayStatics::CreateSaveGameObject(UWasmOssInstallSave::StaticClass()));
+	Save->InstallId = InstallId;
+	Save->InstallSecret = InstallSecret;
+	Save->Provider = LoginProvider;
+	UGameplayStatics::SaveGameToSlot(Save, InstallSlotName(), 0);
+}
+
+void UWasmOssSubsystem::ForgetInstall()
+{
+	InstallId.Reset();
+	InstallSecret.Reset();
+	SaveInstall();
 }
 
 void UWasmOssSubsystem::SaveLocalState() const
@@ -203,6 +250,40 @@ FString UWasmOssSubsystem::DescribeError(const FWasmOssHttpResponse& Response)
 void UWasmOssSubsystem::CallBackend(const FString& Verb, const FString& Path, const FString& JsonBody, bool bWithPlayerToken,
 	WasmOssHttp::FOnComplete&& OnComplete) const
 {
+	// Token renewal changes the subsystem's own state; the public signature stays const for existing callers.
+	const_cast<UWasmOssSubsystem*>(this)->SendBackend(Verb, Path, JsonBody, bWithPlayerToken, true, MoveTemp(OnComplete));
+}
+
+bool UWasmOssSubsystem::TokenNeedsRefresh() const
+{
+	constexpr double RefreshMarginSeconds = 60.0;
+	return HasInstall() && !PlayerToken.IsEmpty() && TokenExpiresAt > 0.0 && FPlatformTime::Seconds() > TokenExpiresAt - RefreshMarginSeconds;
+}
+
+/**
+ * Sends one backend request. bMayRetry = this request may still trigger a token renewal: the token is renewed first when
+ * it is about to expire, and a 401 answer renews it once and sends the request once more. After a renewal bMayRetry is
+ * false, so one request never causes more than one renewal (no loops).
+ */
+void UWasmOssSubsystem::SendBackend(const FString& Verb, const FString& Path, const FString& JsonBody, bool bWithPlayerToken, bool bMayRetry,
+	WasmOssHttp::FOnComplete OnComplete)
+{
+	TWeakObjectPtr<UWasmOssSubsystem> WeakThis(this);
+	if (bMayRetry && bWithPlayerToken && TokenNeedsRefresh())
+	{
+		RefreshToken([WeakThis, Verb, Path, JsonBody, OnComplete](bool bOk, const FWasmOssHttpResponse& Failure)
+		{
+			UWasmOssSubsystem* Self = WeakThis.Get();
+			if (!Self || !bOk)
+			{
+				OnComplete(Failure);
+				return;
+			}
+			Self->SendBackend(Verb, Path, JsonBody, true, false, OnComplete);
+		}, true);
+		return;
+	}
+
 	TMap<FString, FString> Headers;
 	FString Body = JsonBody;
 	if (Body.IsEmpty() && (Verb == TEXT("POST") || Verb == TEXT("PUT") || Verb == TEXT("PATCH")))
@@ -213,12 +294,174 @@ void UWasmOssSubsystem::CallBackend(const FString& Verb, const FString& Path, co
 	{
 		Headers.Add(TEXT("Content-Type"), TEXT("application/json"));
 	}
-	if (bWithPlayerToken && !PlayerToken.IsEmpty())
+	WasmOssHttp::AddGameHeaders(Headers);
+	const FString SentToken = bWithPlayerToken ? PlayerToken : FString();
+	if (!SentToken.IsEmpty())
 	{
-		Headers.Add(TEXT("Authorization"), TEXT("Bearer ") + PlayerToken);
+		Headers.Add(TEXT("Authorization"), TEXT("Bearer ") + SentToken);
 	}
 	const FString Url = GetBackendUrl() + (Path.StartsWith(TEXT("/")) ? Path : TEXT("/") + Path);
-	WasmOssHttp::Send(Verb, Url, Headers, Body, GetDefault<UWasmOssSettings>()->RequestTimeoutSeconds, MoveTemp(OnComplete));
+	WasmOssHttp::Send(Verb, Url, Headers, Body, GetDefault<UWasmOssSettings>()->RequestTimeoutSeconds,
+		[WeakThis, Verb, Path, JsonBody, bMayRetry, SentToken, OnComplete](const FWasmOssHttpResponse& Response)
+		{
+			UWasmOssSubsystem* Self = WeakThis.Get();
+			if (!Self || !bMayRetry || SentToken.IsEmpty() || !Response.bConnected || Response.Status != 401 || !Self->HasInstall())
+			{
+				OnComplete(Response);
+				return;
+			}
+			if (Self->PlayerToken != SentToken)
+			{
+				// Someone else already renewed the token while this request was on its way: just send it again.
+				Self->SendBackend(Verb, Path, JsonBody, true, false, OnComplete);
+				return;
+			}
+			UE_LOG(LogOssWasm, Log, TEXT("Backend answered 401 for %s; renewing the player token once"), *Path);
+			Self->RefreshToken([WeakThis, Verb, Path, JsonBody, OnComplete](bool bOk, const FWasmOssHttpResponse& Failure)
+			{
+				UWasmOssSubsystem* Inner = WeakThis.Get();
+				if (!Inner || !bOk)
+				{
+					OnComplete(Failure);
+					return;
+				}
+				Inner->SendBackend(Verb, Path, JsonBody, true, false, OnComplete);
+			}, true);
+		});
+}
+
+/**
+ * Trades the install credential for a new player token (POST /v1/auth/refresh). Concurrent callers share one request.
+ * When the backend refuses the credential (revoked, game suspended, unknown) it is forgotten; with bGuestFallback a
+ * guest login is then tried once (guest players only; a provider login can't be redone silently, so that player is
+ * logged out and the request fails with the backend's message). A network error or 5xx keeps the credential.
+ */
+void UWasmOssSubsystem::RefreshToken(FRefreshDone&& Then, bool bGuestFallback)
+{
+	RefreshWaiters.Add(MoveTemp(Then));
+	if (bRefreshInFlight)
+	{
+		return;
+	}
+	if (!HasInstall())
+	{
+		FWasmOssHttpResponse NoInstall;
+		NoInstall.TransportError = TEXT("No saved login to renew. Log in again.");
+		FinishRefresh(false, NoInstall);
+		return;
+	}
+	bRefreshInFlight = true;
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("installId"), InstallId);
+	Body->SetStringField(TEXT("secret"), InstallSecret);
+	TMap<FString, FString> Headers{ { TEXT("Content-Type"), TEXT("application/json") } };
+	WasmOssHttp::AddGameHeaders(Headers);
+
+	TWeakObjectPtr<UWasmOssSubsystem> WeakThis(this);
+	WasmOssHttp::Send(TEXT("POST"), GetBackendUrl() + TEXT("/v1/auth/refresh"), Headers, ToJson(Body),
+		GetDefault<UWasmOssSettings>()->RequestTimeoutSeconds,
+		[WeakThis, bGuestFallback](const FWasmOssHttpResponse& Response)
+		{
+			UWasmOssSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Json = Response.IsOk() ? ParseJson(Response.Body) : nullptr;
+			FString Token;
+			if (Json && Json->TryGetStringField(TEXT("token"), Token) && !Token.IsEmpty())
+			{
+				Self->PlayerToken = Token;
+				double ExpiresIn = 0.0;
+				Self->TokenExpiresAt = Json->TryGetNumberField(TEXT("expiresIn"), ExpiresIn) && ExpiresIn > 0.0 ? FPlatformTime::Seconds() + ExpiresIn : 0.0;
+				const TSharedPtr<FJsonObject>* PlayerJson = nullptr;
+				if (Json->TryGetObjectField(TEXT("player"), PlayerJson))
+				{
+					(*PlayerJson)->TryGetStringField(TEXT("id"), Self->Player.Id);
+					(*PlayerJson)->TryGetStringField(TEXT("displayName"), Self->Player.DisplayName);
+				}
+				UE_LOG(LogOssWasm, Verbose, TEXT("Player token renewed"));
+				Self->FinishRefresh(true, Response);
+				return;
+			}
+
+			const bool bRefused = Response.bConnected && Response.Status >= 400 && Response.Status < 500 && Response.Status != 429;
+			if (!bRefused)
+			{
+				UE_LOG(LogOssWasm, Warning, TEXT("Could not renew the player token: %s"), *DescribeError(Response));
+				Self->FinishRefresh(false, Response);
+				return;
+			}
+			UE_LOG(LogOssWasm, Warning, TEXT("The backend refused to renew the login: %s"), *DescribeError(Response));
+			const bool bWasGuest = Self->LoginProvider.IsEmpty() || Self->LoginProvider == TEXT("guest");
+			Self->ForgetInstall();
+			if (!bGuestFallback)
+			{
+				Self->FinishRefresh(false, Response);
+				return;
+			}
+			if (bWasGuest)
+			{
+				Self->LoginAsGuest(FString(), [WeakThis](bool bOk, const FWasmOssPlayer&, const FString& Error)
+				{
+					if (UWasmOssSubsystem* Inner = WeakThis.Get())
+					{
+						FWasmOssHttpResponse Failure;
+						Failure.TransportError = Error;
+						Inner->FinishRefresh(bOk, Failure);
+					}
+				});
+				return;
+			}
+			Self->PlayerToken.Reset();
+			Self->TokenExpiresAt = 0.0;
+			Self->Player = FWasmOssPlayer();
+			Self->OnLoginChanged.Broadcast(Self->Player);
+			Self->FinishRefresh(false, Response);
+		});
+}
+
+void UWasmOssSubsystem::FinishRefresh(bool bOk, const FWasmOssHttpResponse& Failure)
+{
+	bRefreshInFlight = false;
+	TArray<FRefreshDone> Waiters = MoveTemp(RefreshWaiters);
+	RefreshWaiters.Reset();
+	for (const FRefreshDone& Waiter : Waiters)
+	{
+		Waiter(bOk, Failure);
+	}
+}
+
+void UWasmOssSubsystem::ResumeSession(FOnLogin&& OnComplete)
+{
+	if (IsLoggedIn())
+	{
+		OnComplete(true, Player, FString());
+		return;
+	}
+	if (!HasInstall())
+	{
+		OnComplete(false, FWasmOssPlayer(), TEXT("No saved session"));
+		return;
+	}
+	TWeakObjectPtr<UWasmOssSubsystem> WeakThis(this);
+	RefreshToken([WeakThis, Callback = MoveTemp(OnComplete)](bool bOk, const FWasmOssHttpResponse& Failure)
+	{
+		UWasmOssSubsystem* Self = WeakThis.Get();
+		if (!Self)
+		{
+			Callback(false, FWasmOssPlayer(), TEXT("Shut down"));
+			return;
+		}
+		if (!bOk || !Self->Player.IsValid())
+		{
+			Callback(false, FWasmOssPlayer(), bOk ? FString(TEXT("The backend sent an unexpected answer")) : DescribeError(Failure));
+			return;
+		}
+		UE_LOG(LogOssWasm, Log, TEXT("Resumed session as %s (%s)"), *Self->Player.DisplayName, *Self->Player.Id);
+		Self->OnLoginChanged.Broadcast(Self->Player);
+		Callback(true, Self->Player, FString());
+	}, false);
 }
 
 // ---- Player ----------------------------------------------------------------------------------------------------------
@@ -248,12 +491,12 @@ void UWasmOssSubsystem::LoginAsGuest(const FString& DisplayName, FOnLogin&& OnCo
 				Callback(false, FWasmOssPlayer(), Error);
 				return;
 			}
-			Self->ApplyLoginJson(Json);
+			Self->ApplyLoginJson(Json, TEXT("guest"));
 			Callback(true, Self->Player, FString());
 		});
 }
 
-bool UWasmOssSubsystem::ApplyLoginJson(const TSharedPtr<FJsonObject>& Json)
+bool UWasmOssSubsystem::ApplyLoginJson(const TSharedPtr<FJsonObject>& Json, const FString& Provider)
 {
 	const TSharedPtr<FJsonObject>* PlayerJson = nullptr;
 	if (!Json || !Json->TryGetObjectField(TEXT("player"), PlayerJson))
@@ -261,6 +504,21 @@ bool UWasmOssSubsystem::ApplyLoginJson(const TSharedPtr<FJsonObject>& Json)
 		return false;
 	}
 	PlayerToken = Json->GetStringField(TEXT("token"));
+	double ExpiresIn = 0.0;
+	TokenExpiresAt = Json->TryGetNumberField(TEXT("expiresIn"), ExpiresIn) && ExpiresIn > 0.0 ? FPlatformTime::Seconds() + ExpiresIn : 0.0;
+	LoginProvider = Provider;
+	// The install credential is a secret of this device: keep it in the save slot only, never log it.
+	const TSharedPtr<FJsonObject>* InstallJson = nullptr;
+	if (Json->TryGetObjectField(TEXT("install"), InstallJson))
+	{
+		FString NewId, NewSecret;
+		if ((*InstallJson)->TryGetStringField(TEXT("id"), NewId) && (*InstallJson)->TryGetStringField(TEXT("secret"), NewSecret) && !NewId.IsEmpty() && !NewSecret.IsEmpty())
+		{
+			InstallId = NewId;
+			InstallSecret = NewSecret;
+		}
+	}
+	SaveInstall();
 	Player.Id = (*PlayerJson)->GetStringField(TEXT("id"));
 	Player.DisplayName = (*PlayerJson)->GetStringField(TEXT("displayName"));
 	SavedDisplayName = Player.DisplayName;
@@ -392,7 +650,7 @@ void UWasmOssSubsystem::PollProviderLogin()
 			Json->TryGetStringField(TEXT("status"), Status);
 			if (Status == TEXT("done"))
 			{
-				const bool bApplied = Self->ApplyLoginJson(Json);
+				const bool bApplied = Self->ApplyLoginJson(Json, Self->ProviderName);
 				Self->FinishProviderLogin(bApplied, bApplied ? FString() : FString(TEXT("The backend sent an unexpected login answer")));
 			}
 			else if (Status == TEXT("error"))

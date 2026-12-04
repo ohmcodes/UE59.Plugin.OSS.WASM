@@ -1,5 +1,6 @@
 #include "WasmOssHttp.h"
 #include "OnlineSubsystemWASMLog.h"
+#include "WasmOssSettings.h"
 
 #if PLATFORM_WASM
 
@@ -267,6 +268,21 @@ namespace WasmOssFetch
 #include "Interfaces/IHttpResponse.h"
 
 #endif
+
+void WasmOssHttp::AddGameHeaders(TMap<FString, FString>& Headers)
+{
+	const UWasmOssSettings* Settings = GetDefault<UWasmOssSettings>();
+	const FString GameId = Settings->GetEffectiveGameId();
+	if (!GameId.IsEmpty())
+	{
+		Headers.Add(TEXT("X-Game-Id"), GameId);
+	}
+	const FString BuildKey = Settings->GetEffectiveBuildKey();
+	if (!BuildKey.IsEmpty())
+	{
+		Headers.Add(TEXT("X-Build-Key"), BuildKey);
+	}
+}
 
 void WasmOssHttp::Send(const FString& Verb, const FString& Url, const TMap<FString, FString>& Headers, const FString& Body,
 	float TimeoutSeconds, FOnComplete&& OnComplete)

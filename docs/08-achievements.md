@@ -25,17 +25,20 @@ dedicated server: Report Stat / Unlock -------------'        clients: read list 
 
    Stats are plain numbers per player (`kills`, `wins`, `distance`). You choose the names; the backend only accepts stats
    that some published achievement uses.
-3. **Project Settings → OSS WASM → Achievements**: set **Game Id** (must match your key entries, below) and **Achievement
-   Set**. Add the set's folder (and the icons') to **Packaging → Additional Asset Directories to Cook**, or the packaged
+3. **Project Settings → OSS WASM → Achievements**: check **Game Id** (Backend category: the public id from the developer portal, or `default` on a single-game
+   backend; achievements are stored per game under it) and set the **Achievement Set**. Add the set's folder (and the icons') to **Packaging → Additional Asset Directories to Cook**, or the packaged
    game can't find the icons.
 
 ## 2. Publish to the backend
 
-Backend: set `DEV_KEYS=mygame@<secret>` and `SERVER_KEYS=mygame@<server secret>` (`gameId@key`; no `@` = game `default`).
-Then, with the editor closed:
+Self-hosted backend: set `DEV_KEYS=mygame@<secret>` and `SERVER_KEYS=mygame@<server secret>` (`gameId@key`; no `@` = game `default`).
+Hosted backend: create a **dev key** for the game in the developer portal (`oss_dev_...`, shown once) and a server key per
+server (guide 09). The game id for publishing comes from `-GameId=`, else `-WasmOssGameId=` / Project Settings; the
+commandlet sends it as `X-Game-Id` (plus `X-Build-Key` when set). Then, with the editor closed:
 
 ```powershell
 .\scripts\publish-achievements.ps1 -DevKey <secret> -Url https://api.mygame.com      # or -DryRun to only validate
+.\scripts\publish-achievements.ps1 -DevKey <oss_dev_...> -GameId g_1a2b3c4d5e6f -Url https://api.example.com
 ```
 
 It validates the set (duplicate ids, bad names, empty conditions), writes `Saved/WasmOss/achievements.json` and sends

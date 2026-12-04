@@ -163,7 +163,13 @@ FString UWasmOssAchievementSet::ToPublishJson(TArray<FString>& Problems) const
 
 void UWasmOssSubsystem::GetAchievements(FOnAchievements&& OnComplete)
 {
-	const FString GameId = FGenericPlatformHttp::UrlEncode(GetDefault<UWasmOssSettings>()->GameId);
+	const FString RawGameId = GetDefault<UWasmOssSettings>()->GetEffectiveGameId();
+	if (RawGameId.IsEmpty())
+	{
+		OnComplete(false, TArray<FWasmOssAchievement>(), TEXT("No valid Game ID in Project Settings > OSS WASM (a secret key was entered there)"));
+		return;
+	}
+	const FString GameId = FGenericPlatformHttp::UrlEncode(RawGameId);
 	CallBackend(TEXT("GET"), TEXT("/v1/games/") + GameId + TEXT("/achievements"), FString(), IsLoggedIn(),
 		[this, WeakThis = TWeakObjectPtr<UWasmOssSubsystem>(this), Callback = MoveTemp(OnComplete)](const FWasmOssHttpResponse& Response)
 		{
@@ -314,8 +320,15 @@ void UWasmOssServerSubsystem::ReportStat(const APlayerController* PlayerControll
 	Body->SetStringField(TEXT("stat"), Stat);
 	Body->SetNumberField(bIsDelta ? TEXT("delta") : TEXT("value"), Amount);
 	const UWasmOssSettings* Settings = GetDefault<UWasmOssSettings>();
+	const FString GameId = Settings->GetEffectiveGameId();
+	if (GameId.IsEmpty())
+	{
+		OnComplete(false, {}, TEXT("No valid Game ID (a secret key was entered as the Game ID)"));
+		return;
+	}
 	TMap<FString, FString> Headers{ { TEXT("Content-Type"), TEXT("application/json") }, { TEXT("x-server-id"), ServerId }, { TEXT("x-server-token"), ServerToken } };
-	WasmOssHttp::Send(TEXT("POST"), Settings->GetEffectiveBackendUrl() + TEXT("/v1/games/") + FGenericPlatformHttp::UrlEncode(Settings->GameId) + TEXT("/stats"),
+	WasmOssHttp::AddGameHeaders(Headers);
+	WasmOssHttp::Send(TEXT("POST"), Settings->GetEffectiveBackendUrl() + TEXT("/v1/games/") + FGenericPlatformHttp::UrlEncode(GameId) + TEXT("/stats"),
 		Headers, AchJson(Body), Settings->RequestTimeoutSeconds,
 		[Callback = MoveTemp(OnComplete)](const FWasmOssHttpResponse& Response) mutable { ParseUnlocked(Response, FString(), Callback); });
 }
@@ -331,9 +344,16 @@ void UWasmOssServerSubsystem::UnlockAchievement(const APlayerController* PlayerC
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("playerId"), PlayerId);
 	const UWasmOssSettings* Settings = GetDefault<UWasmOssSettings>();
+	const FString GameId = Settings->GetEffectiveGameId();
+	if (GameId.IsEmpty())
+	{
+		OnComplete(false, {}, TEXT("No valid Game ID (a secret key was entered as the Game ID)"));
+		return;
+	}
 	TMap<FString, FString> Headers{ { TEXT("Content-Type"), TEXT("application/json") }, { TEXT("x-server-id"), ServerId }, { TEXT("x-server-token"), ServerToken } };
+	WasmOssHttp::AddGameHeaders(Headers);
 	WasmOssHttp::Send(TEXT("POST"),
-		Settings->GetEffectiveBackendUrl() + TEXT("/v1/games/") + FGenericPlatformHttp::UrlEncode(Settings->GameId) + TEXT("/achievements/") + FGenericPlatformHttp::UrlEncode(AchievementId) + TEXT("/unlock"),
+		Settings->GetEffectiveBackendUrl() + TEXT("/v1/games/") + FGenericPlatformHttp::UrlEncode(GameId) + TEXT("/achievements/") + FGenericPlatformHttp::UrlEncode(AchievementId) + TEXT("/unlock"),
 		Headers, AchJson(Body), Settings->RequestTimeoutSeconds,
 		[Callback = MoveTemp(OnComplete), AchievementId](const FWasmOssHttpResponse& Response) mutable { ParseUnlocked(Response, AchievementId, Callback); });
 }

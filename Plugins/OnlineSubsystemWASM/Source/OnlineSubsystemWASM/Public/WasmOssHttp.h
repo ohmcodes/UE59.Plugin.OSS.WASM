@@ -27,6 +27,13 @@ namespace WasmOssHttp
 {
 	using FOnComplete = TFunction<void(const FWasmOssHttpResponse&)>;
 
+	/**
+	 * Adds the headers every backend request carries: X-Game-Id (the public game id) and, when set, X-Build-Key (public
+	 * build identifier). The single place for them: client calls, dedicated server calls and the editor tool all use it.
+	 * Never put a secret here; secrets (server key, dev key) are added by their callers.
+	 */
+	ONLINESUBSYSTEMWASM_API void AddGameHeaders(TMap<FString, FString>& Headers);
+
 	ONLINESUBSYSTEMWASM_API void Send(
 		const FString& Verb,
 		const FString& Url,

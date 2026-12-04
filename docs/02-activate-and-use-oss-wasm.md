@@ -22,6 +22,8 @@ on dedicated servers, and in **web (Wasm) builds**.
 | Setting | What to put |
 |---|---|
 | Backend Url | `http://localhost:3000` while testing; your `https://api.yourdomain.com` for release builds. No trailing slash. |
+| Game Id | The public id of your game on the backend. Hosted backend: the Game ID from the developer portal (looks like `g_1a2b3c4d5e6f`). Your own single-game backend: `default`. Sent as `X-Game-Id` on every request; achievements are stored per game under it. **Not a secret.** |
+| Build Key | Optional. The public build key (`oss_bld_...`) from the portal, only if the operator asked for one. It identifies this build so a leaked or old build can be blocked. **Not a secret** (it ships in the game). Leave empty otherwise. |
 | Game Version | Your build version, e.g. `1.0`. Players only see servers with the same version. Bump it when client/server compatibility changes. |
 | Request Timeout Seconds | Default 15. |
 | Unique Player Per PIE Instance | On: each Play-In-Editor window logs in as a different guest, so multiplayer tests show different players. |
@@ -32,6 +34,7 @@ These are saved in `Config/DefaultGame.ini`:
 ```ini
 [/Script/OnlineSubsystemWASM.WasmOssSettings]
 BackendUrl="http://localhost:3000"
+GameId="default"
 GameVersion=1.0
 ```
 
@@ -39,7 +42,24 @@ If you edit the ini by hand, **keep the quotes** around the URL: Unreal reads an
 so `BackendUrl=http://localhost:3000` becomes `http:` and every request fails (the log shows `backend http:`).
 Project Settings writes the quotes for you.
 
-Override at launch with `-WasmOssBackendUrl=https://api.yourdomain.com` (handy for servers and tests).
+Override at launch with `-WasmOssBackendUrl=https://api.yourdomain.com`, `-WasmOssGameId=<id>` and `-WasmOssBuildKey=<key>`
+(handy for servers and tests).
+
+### What is public and what is secret
+
+Everything in Project Settings is **packaged into the game**, and a browser build can be downloaded and read. So only
+public values go there:
+
+| Value | In the client build / settings? | Notes |
+|---|---|---|
+| Backend Url, Game Id, Build Key | yes | public identifiers |
+| Server key (`oss_srv_...`) | **never** | only in the dedicated server's launch args or environment (guide 03) |
+| Dev key (`oss_dev_...`) | **never** | only on your machine, to publish achievements (guide 08) |
+| Install credential (`oss_ins_...`) | not in settings | the backend issues it to each player's device at login; the plugin keeps it in the player's save slot (browser storage on the web) |
+
+If a Game Id or Build Key starts with `oss_srv_`, `oss_dev_` or `oss_ins_`, the plugin logs an error and does **not** send it.
+Players get a short-lived token at login and renew it automatically with their install credential (a refused renewal
+falls back to a new guest login, or asks a provider login to be repeated). Hosted backend step by step: guide 09.
 
 > On a **web build served over https** (itch.io), Backend Url **must be https**, and the backend must allow the page's
 > origin (`ALLOWED_ORIGINS`, guide 01). itch.io is allowed by default.

@@ -67,6 +67,7 @@ The first package compiles the engine for both builds and takes a long time; lat
 ```powershell
 .\Packaged\WindowsServer\<Project>Server.exe -log -port=7777 `
   -WasmOssBackendUrl=http://localhost:3000 `
+  -WasmOssGameId=default `
   -WasmOssServerKey=dev-server-key `
   -WasmOssPublicAddress=127.0.0.1:7777 `
   -WasmOssServerName="Local 1"
@@ -76,13 +77,25 @@ The first package compiles the engine for both builds and takes a long time; lat
 |---|---|
 | `-port=` | UDP port the server listens on (default 7777). One port per server process. |
 | `-WasmOssBackendUrl=` | Backend URL (overrides the project setting). |
-| `-WasmOssServerKey=` / `OSSWASM_SERVER_KEY` | One of the backend's `SERVER_KEYS`. `dev-server-key` works with a backend in dev mode. |
+| `-WasmOssGameId=` | Public Game ID (overrides the project setting; same value the client uses). Sent as `X-Game-Id` on every server request. |
+| `-WasmOssBuildKey=` | Public build key, only if your backend issues build keys: then every request, including the server's, must carry one. |
+| `-WasmOssServerKey=` / `OSSWASM_SERVER_KEY` | This server's **secret** key. Hosted backend: an `oss_srv_...` key from the developer portal, **one per server** (revoke or rotate one without touching the others). Self-hosted: one of `SERVER_KEYS`. Only Game Id `default` falls back to `dev-server-key`; any other Game Id without a key logs an error and the server does not register. |
 | `-WasmOssPublicAddress=` / `OSSWASM_PUBLIC_ADDRESS` | `host:port` players connect to. Default `127.0.0.1:<port>` (same PC only). |
 | `-WasmOssServerName=` / `OSSWASM_SERVER_NAME` | Name in the server list. |
 | `-WasmOssRegion=` / `OSSWASM_REGION` | Region filter value (default `local`). |
 | `-WasmOssMaxPlayers=` / `OSSWASM_MAX_PLAYERS` | Override the game session's max players. |
 | `-WasmOssRequireTicket` / `OSSWASM_REQUIRE_TICKET=1` | Kick players who didn't join through the server list. |
 | `-WasmOssNoRegister` | Don't register (LAN testing). |
+
+Prefer the environment for the secret so it does not show in process lists or logs of your launcher:
+
+```powershell
+$env:OSSWASM_SERVER_KEY = "<oss_srv_... from the portal>"
+$env:OSSWASM_PUBLIC_ADDRESS = "play.example.com:7777"
+.\Packaged\WindowsServer\<Project>Server.exe -log -port=7777 -WasmOssBackendUrl=https://api.example.com -WasmOssGameId=g_1a2b3c4d5e6f
+```
+
+Never copy the server key into the project, the client build or a repository.
 
 In the log (`LogOssWasm`) you should see `Registered 'Local 1' as <id> at 127.0.0.1:7777`. Check it from PowerShell:
 

@@ -6,7 +6,11 @@
 
 /**
  * Project Settings > Plugins > OSS WASM. Stored in Config/DefaultGame.ini under [/Script/OnlineSubsystemWASM.WasmOssSettings].
- * Command-line overrides (useful for servers and testing): -WasmOssBackendUrl=<url>
+ * Command-line overrides (useful for servers and testing): -WasmOssBackendUrl=<url>, -WasmOssGameId=<id>, -WasmOssBuildKey=<key>
+ *
+ * Everything here ships inside the packaged game (the browser build is downloadable), so it must never hold a secret.
+ * Game ID and Build Key are public identifiers. Server keys (oss_srv_), developer keys (oss_dev_) and install credentials
+ * (oss_ins_) are secrets: they are refused here and logged as an error.
  */
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "OSS WASM"))
 class ONLINESUBSYSTEMWASM_API UWasmOssSettings : public UDeveloperSettings
@@ -19,6 +23,21 @@ public:
 	/** Base URL of your OSSWASM backend, e.g. http://localhost:3000 or https://api.mygame.com (no trailing slash). */
 	UPROPERTY(Config, EditAnywhere, Category = "Backend")
 	FString BackendUrl = TEXT("http://localhost:3000");
+
+	/**
+	 * Public Game ID from the developer portal of a hosted backend (for example g_1a2b3c4d5e6f). Sent as the X-Game-Id
+	 * header on every request; achievements are stored per game under it. Not a secret. Use "default" for a self-hosted
+	 * single-game backend. Letters, digits, _ . - only.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Backend")
+	FString GameId = TEXT("default");
+
+	/**
+	 * Public identifier of this client build (oss_bld_...), created in the developer portal. Optional. NOT a secret: it
+	 * ships with the game. It lets the operator block a leaked or old build. Leave empty if the game has no build keys.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Backend")
+	FString BuildKey;
 
 	/** Your game's build version. The server list only shows servers with the same version; servers register with it. */
 	UPROPERTY(Config, EditAnywhere, Category = "Backend")
@@ -34,13 +53,6 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Login Providers")
 	bool bEnableItchLogin = false;
-
-	/**
-	 * Id of this game on the backend (letters, digits, _ . -). Achievements are stored per game; it must match the game id
-	 * of your SERVER_KEYS / DEV_KEYS entries ("mygame@secret"). "default" for a single-game backend.
-	 */
-	UPROPERTY(Config, EditAnywhere, Category = "Achievements")
-	FString GameId = TEXT("default");
 
 	/**
 	 * The game's achievement list (icons + texts for the UI, and what gets published to the backend). Add its folder to
@@ -59,6 +71,15 @@ public:
 
 	/** Backend URL after applying the -WasmOssBackendUrl= command-line override, without a trailing slash. */
 	FString GetEffectiveBackendUrl() const;
+
+	/**
+	 * Game ID after the -WasmOssGameId= override. Empty means "refused": the value looked like a secret key, which must
+	 * never be in a shipped setting (an error is logged once). A blank setting counts as "default".
+	 */
+	FString GetEffectiveGameId() const;
+
+	/** Build key after the -WasmOssBuildKey= override. Empty when not set or refused (secret-looking value, logged once). */
+	FString GetEffectiveBuildKey() const;
 
 	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
 };

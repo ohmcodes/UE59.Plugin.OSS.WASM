@@ -117,6 +117,17 @@ The page on itch.io is HTTPS, so everything it talks to must be HTTPS / WSS with
 5. Package **Shipping**, zip the contents of `Packaged\Wasm`, upload as an HTML project on itch.io, and turn on
    **Edit game → Embed options → SharedArrayBuffer support** (check it stayed on after saving).
 
+**Hosted backend (several games on one backend).** The backend needs to know which game a relay connection is for.
+A browser cannot set headers on a WebSocket, so the game id goes in the relay address as a path prefix. The engine builds
+the address as `<-WebRelay value>/udp?to=<ip>:<port>` (`SocketSubsystemWasm.cpp`), so put the prefix in the value:
+`-WebRelay=api.yourdomain.com:443/g/<game id>` gives `wss://api.yourdomain.com:443/g/<game id>/udp?to=...`. The backend
+also accepts `?game=<game id>` for other clients. Only that game's registered servers are reachable. (Worked out from the
+engine source; not yet tried in a browser.) Native Windows clients connect over UDP directly and are not affected.
+
+**No secret keys in the client build.** The Wasm package is a downloadable folder. Project Settings, ini files and Page
+Args end up in it, so they may hold only public values: Backend Url, Game Id, Build Key. Server keys (`oss_srv_`) and dev
+keys (`oss_dev_`) belong on the server machine or your own PC (guides 03, 08, 09).
+
 Phase 6 of the project verifies this path end to end; until then treat section 4 as the plan.
 
 ## Troubleshooting
