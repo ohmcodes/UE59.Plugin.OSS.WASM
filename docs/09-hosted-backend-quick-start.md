@@ -7,14 +7,16 @@ You need: the backend URL (for example `https://api.example.com`), and the opera
 
 ## 1. Sign up and wait
 
-1. Create a developer account with the operator's portal or API (`POST /v1/dev/signup`, see the backend's
-   `docs/02-hosted-mode.md`, section 5.1). Use a long password (10 characters or more).
+1. Open the operator's **developer portal**, `<backend URL>/portal/` (for example `https://ossb.ohmcodes.com/portal/`),
+   and choose **Register**. Use a long password (10 characters or more). The portal is a form; you do not need the API.
+   (The same steps exist as API calls, `POST /v1/dev/signup`, in the backend's `docs/02-hosted-mode.md`.)
 2. Your account is **pending**. You get nothing until the operator approves it, and logging in before that answers
    `pending_approval`. Ask the operator if it takes long.
 
 ## 2. Create your game and copy the Game ID
 
-1. Log in and create a game (`POST /v1/dev/games`). The answer holds the **Game ID**, like `g_1a2b3c4d5e6f`.
+1. Log in to the portal and create a game. The portal shows the **Game ID**, like `g_1a2b3c4d5e6f`, with a copy button.
+   (API: `POST /v1/dev/games`.) The game page also lets you manage players, servers, keys and the audit log.
 2. In Unreal: **Project Settings > Plugins > OSS WASM > Backend**
    - **Backend Url**: the operator's URL (https, no trailing slash)
    - **Game Id**: the Game ID
@@ -25,7 +27,8 @@ You need: the backend URL (for example `https://api.example.com`), and the opera
 
 ## 3. Create a server key for each dedicated server
 
-Create one key per server (`POST /v1/dev/games/<GameId>/keys` with `{"kind":"server","name":"eu-1"}`). The key
+In the portal, open your game > **Keys** and create one **server** key per server (API: `POST /v1/dev/games/<GameId>/keys`
+with `{"kind":"server","name":"eu-1"}`). The key
 (`oss_srv_...`) is shown **once**; copy it right away. Start the server with it in the environment (guide 03):
 
 ```powershell
@@ -35,6 +38,9 @@ $env:OSSWASM_SERVER_KEY = "oss_srv_..."
 
 A server without a key does not register (only the `default` game of a self-hosted backend has a development key).
 Revoke or rotate one server's key without touching the others.
+
+Forgot your portal password? There is no email: ask the operator for a one-time reset code and use **Forgot password?**
+on the login screen.
 
 ## 4. Create a dev key to publish achievements
 

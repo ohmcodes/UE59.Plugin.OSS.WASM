@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Guide 09 now points developers to the backend's `/portal/` form (register, create game, keys) instead of raw API calls.
 - Guide 10: register a server on the backend and test server + client straight from the engine, without packaging.
 - Console `wasmoss.Join` logs in as a guest first when not logged in.
 - Hosted (multi-tenant) backend support:
