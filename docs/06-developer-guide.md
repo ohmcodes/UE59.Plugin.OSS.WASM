@@ -388,6 +388,9 @@ Dedicated server: no player tokens. It sends `X-Game-Id` plus its secret key (`-
 | `IsLoggedIn()`, `GetPlayer()`, `GetBackendUrl()`, `OnLoginChanged` | same names | – |
 | `GetServerList(Region, bIncludeFull, cb)` | Get Server List | no |
 | `RequestJoinTicket(ServerId, cb)` + `TravelToServer(PC, Address, Ticket)` | Join Server | yes |
+| `JoinByInviteCode(Code, cb)` + `TravelToServer` | Join By Invite Code | yes |
+| `CreateRoom(bPublic, MaxPlayers, cb)` + `TravelToServer` (managed servers) | Create Game | yes |
+| `GetInviteCode()`, `CancelInviteJoin()` | same names | – |
 | `SubmitScore(Board, Score, cb)` | Submit Score | yes |
 | `GetLeaderboard(Board, Limit, Offset, cb)` | Get Leaderboard | no |
 | `SaveToCloud(Slot, Data, cb)` / `LoadFromCloud(Slot, cb)` | Save Game To Cloud / Load Game From Cloud | yes |

@@ -99,7 +99,30 @@ public:
 	static bool NormalizeDirectAddress(const FString& Input, FString& OutAddress, FString& Error);
 
 	/** Direct connect without the server list: no backend call, no join ticket. Servers accept this unless started with -WasmOssRequireTicket. */
-	bool TravelToAddress(APlayerController* PlayerController, const FString& TypedAddress, FString& Error) const;
+	bool TravelToAddress(APlayerController* PlayerController, const FString& TypedAddress, FString& Error);
+
+	// ---- Invite codes ---------------------------------------------------------------------------------------------
+
+	/**
+	 * Join ticket for the game with this invite code (private or public server, or a game another player created). While
+	 * that game's server is still starting this keeps asking, for up to 3 minutes. Requires login.
+	 */
+	void JoinByInviteCode(const FString& Code, FOnJoinTicket&& OnComplete);
+
+	/**
+	 * "Create game": the backend starts a dedicated server for this player (managed servers must be on for the game),
+	 * then this waits until it is ready and returns its join ticket. GetInviteCode() has the code from the start.
+	 * Requires login. A player has one game at a time: calling again returns the same one.
+	 */
+	void CreateRoom(bool bPublic, int32 MaxPlayers, FOnJoinTicket&& OnComplete);
+
+	/** Stops waiting for a game that is starting (its callback then reports failure). */
+	UFUNCTION(BlueprintCallable, Category = "OSS WASM")
+	void CancelInviteJoin();
+
+	/** Invite code of the game last joined or created, to share with friends. Empty after a direct connect. */
+	UFUNCTION(BlueprintPure, Category = "OSS WASM")
+	FString GetInviteCode() const { return InviteCode; }
 
 	// ---- Leaderboards ---------------------------------------------------------------------------------------------
 
@@ -162,8 +185,17 @@ private:
 	FString InstallSlotName() const;
 	void LoadInstall();
 	void SaveInstall() const;
+	void PollInviteJoin();
+	void FinishInviteJoin(bool bSuccess, const FString& Address, const FString& Ticket, const FString& Error);
 	void PollProviderLogin();
 	void FinishProviderLogin(bool bSuccess, const FString& Error);
+
+	FString InviteCode;
+	FOnJoinTicket InviteCallback;
+	double InviteDeadline = 0.0;
+	/** Bumped for every new or cancelled attempt, so late answers of an old one are ignored. */
+	int32 InviteAttempt = 0;
+	FTSTicker::FDelegateHandle InviteTicker;
 
 	TFunction<void(bool, const FWasmOssPlayer&, const FString&)> ProviderCallback;
 	FString ProviderName;

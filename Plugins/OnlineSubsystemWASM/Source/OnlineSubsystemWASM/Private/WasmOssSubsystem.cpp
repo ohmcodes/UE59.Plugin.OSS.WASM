@@ -728,8 +728,9 @@ void UWasmOssSubsystem::RequestJoinTicket(const FString& ServerId, FOnJoinTicket
 		OnComplete(false, FString(), FString(), TEXT("Not logged in"));
 		return;
 	}
+	TWeakObjectPtr<UWasmOssSubsystem> WeakThis(this);
 	CallBackend(TEXT("POST"), TEXT("/v1/servers/") + Encode(ServerId) + TEXT("/join"), FString(), true,
-		[Callback = MoveTemp(OnComplete)](const FWasmOssHttpResponse& Response)
+		[WeakThis, Callback = MoveTemp(OnComplete)](const FWasmOssHttpResponse& Response)
 		{
 			const TSharedPtr<FJsonObject> Json = Response.IsOk() ? ParseJson(Response.Body) : nullptr;
 			FString ConnectUrl, Ticket;
@@ -738,8 +739,144 @@ void UWasmOssSubsystem::RequestJoinTicket(const FString& ServerId, FOnJoinTicket
 				Callback(false, FString(), FString(), Response.Status == 409 ? FString(TEXT("Server is full")) : DescribeError(Response));
 				return;
 			}
+			if (UWasmOssSubsystem* Self = WeakThis.Get())
+			{
+				Self->InviteCode.Reset();
+				Json->TryGetStringField(TEXT("inviteCode"), Self->InviteCode);
+			}
 			Callback(true, AddressFromConnectUrl(ConnectUrl), Ticket, FString());
 		});
+}
+
+// ---- Invite codes ----------------------------------------------------------------------------------------------------
+
+void UWasmOssSubsystem::JoinByInviteCode(const FString& Code, FOnJoinTicket&& OnComplete)
+{
+	const FString Wanted = Code.TrimStartAndEnd().ToUpper();
+	if (!IsLoggedIn() || Wanted.IsEmpty())
+	{
+		OnComplete(false, FString(), FString(), Wanted.IsEmpty() ? TEXT("Type an invite code") : TEXT("Not logged in"));
+		return;
+	}
+	CancelInviteJoin();
+	InviteCode = Wanted;
+	InviteCallback = MoveTemp(OnComplete);
+	InviteDeadline = FPlatformTime::Seconds() + 180.0;
+	PollInviteJoin();
+}
+
+void UWasmOssSubsystem::CreateRoom(bool bPublic, int32 MaxPlayers, FOnJoinTicket&& OnComplete)
+{
+	if (!IsLoggedIn())
+	{
+		OnComplete(false, FString(), FString(), TEXT("Not logged in"));
+		return;
+	}
+	CancelInviteJoin();
+	InviteCode.Reset();
+	InviteCallback = MoveTemp(OnComplete);
+	InviteDeadline = FPlatformTime::Seconds() + 180.0;
+
+	FString Body = FString::Printf(TEXT("{\"public\":%s"), bPublic ? TEXT("true") : TEXT("false"));
+	if (MaxPlayers > 0)
+	{
+		Body += FString::Printf(TEXT(",\"maxPlayers\":%d"), FMath::Min(MaxPlayers, 100));
+	}
+	Body += TEXT("}");
+
+	TWeakObjectPtr<UWasmOssSubsystem> WeakThis(this);
+	const int32 Attempt = InviteAttempt;
+	CallBackend(TEXT("POST"), TEXT("/v1/rooms"), Body, true,
+		[WeakThis, Attempt](const FWasmOssHttpResponse& Response)
+		{
+			UWasmOssSubsystem* Self = WeakThis.Get();
+			if (!Self || Attempt != Self->InviteAttempt)
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Json = Response.IsOk() ? ParseJson(Response.Body) : nullptr;
+			FString Code;
+			if (!Json || !Json->TryGetStringField(TEXT("code"), Code))
+			{
+				Self->FinishInviteJoin(false, FString(), FString(), DescribeError(Response));
+				return;
+			}
+			Self->InviteCode = Code;
+			Self->PollInviteJoin();
+		});
+}
+
+void UWasmOssSubsystem::PollInviteJoin()
+{
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("code"), InviteCode);
+	FString BodyText;
+	FJsonSerializer::Serialize(Body, TJsonWriterFactory<>::Create(&BodyText));
+
+	TWeakObjectPtr<UWasmOssSubsystem> WeakThis(this);
+	const int32 Attempt = InviteAttempt;
+	CallBackend(TEXT("POST"), TEXT("/v1/join-code"), BodyText, true,
+		[WeakThis, Attempt](const FWasmOssHttpResponse& Response)
+		{
+			UWasmOssSubsystem* Self = WeakThis.Get();
+			if (!Self || Attempt != Self->InviteAttempt)
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Json = Response.IsOk() ? ParseJson(Response.Body) : nullptr;
+			FString ConnectUrl, Ticket;
+			if (Json && Json->TryGetStringField(TEXT("connectUrl"), ConnectUrl) && Json->TryGetStringField(TEXT("ticket"), Ticket))
+			{
+				Json->TryGetStringField(TEXT("inviteCode"), Self->InviteCode);
+				Self->FinishInviteJoin(true, AddressFromConnectUrl(ConnectUrl), Ticket, FString());
+				return;
+			}
+			// 202 = the server is still starting; 429 = asked too often. Both: ask again shortly.
+			if (Response.Status != 202 && Response.Status != 429)
+			{
+				Self->FinishInviteJoin(false, FString(), FString(), DescribeError(Response));
+				return;
+			}
+			if (FPlatformTime::Seconds() > Self->InviteDeadline)
+			{
+				Self->FinishInviteJoin(false, FString(), FString(), TEXT("The game server did not start in time"));
+				return;
+			}
+			Self->InviteTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(Self, [Self](float)
+			{
+				Self->InviteTicker.Reset();
+				Self->PollInviteJoin();
+				return false;
+			}), 3.f);
+		});
+}
+
+void UWasmOssSubsystem::FinishInviteJoin(bool bSuccess, const FString& Address, const FString& Ticket, const FString& Error)
+{
+	FOnJoinTicket Callback = MoveTemp(InviteCallback);
+	InviteCallback = nullptr;
+	++InviteAttempt;
+	if (!bSuccess)
+	{
+		InviteCode.Reset();
+	}
+	if (Callback)
+	{
+		Callback(bSuccess, Address, Ticket, Error);
+	}
+}
+
+void UWasmOssSubsystem::CancelInviteJoin()
+{
+	if (InviteTicker.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(InviteTicker);
+		InviteTicker.Reset();
+	}
+	if (InviteCallback)
+	{
+		FinishInviteJoin(false, FString(), FString(), TEXT("Cancelled"));
+	}
 }
 
 bool UWasmOssSubsystem::TravelToServer(APlayerController* PlayerController, const FString& Address, const FString& Ticket) const
@@ -788,7 +925,7 @@ bool UWasmOssSubsystem::NormalizeDirectAddress(const FString& Input, FString& Ou
 	return true;
 }
 
-bool UWasmOssSubsystem::TravelToAddress(APlayerController* PlayerController, const FString& TypedAddress, FString& Error) const
+bool UWasmOssSubsystem::TravelToAddress(APlayerController* PlayerController, const FString& TypedAddress, FString& Error)
 {
 	FString Address;
 	if (!NormalizeDirectAddress(TypedAddress, Address, Error))
@@ -800,6 +937,7 @@ bool UWasmOssSubsystem::TravelToAddress(APlayerController* PlayerController, con
 		Error = TEXT("No player controller");
 		return false;
 	}
+	InviteCode.Reset();
 	return TravelToServer(PlayerController, Address, FString());
 }
 

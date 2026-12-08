@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- Invite codes: `JoinByInviteCode`, `CreateRoom` (managed servers), `GetInviteCode`, `CancelInviteJoin`; Blueprint nodes **Join By Invite Code** and **Create Game**; console `wasmoss.JoinCode`, `wasmoss.Create`.
+- Dedicated server: `-WasmOssPrivate` (hidden from the list, requires tickets), `-WasmOssInviteCode=`, `GetInviteCode()`; the code is logged on registration.
+- `TravelToAddress` is no longer `const` (it clears the invite code).
 - Guide 09 now points developers to the backend's `/portal/` form (register, create game, keys) instead of raw API calls.
 - Guide 10: register a server on the backend and test server + client straight from the engine, without packaging.
 - Console `wasmoss.Join` logs in as a guest first when not logged in.

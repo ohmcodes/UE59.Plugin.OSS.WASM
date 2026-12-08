@@ -141,6 +141,10 @@ void UWasmOssServerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	MaxPlayersOverride = FCString::Atoi(*ServerOption(TEXT("WasmOssMaxPlayers="), TEXT("OSSWASM_MAX_PLAYERS"), TEXT("0")));
 	bRequireTicket = FParse::Param(FCommandLine::Get(), TEXT("WasmOssRequireTicket")) || FPlatformMisc::GetEnvironmentVariable(TEXT("OSSWASM_REQUIRE_TICKET")) == TEXT("1");
 	bNoRegister = bNoRegister || FParse::Param(FCommandLine::Get(), TEXT("WasmOssNoRegister"));
+	InviteCode = ServerOption(TEXT("WasmOssInviteCode="), TEXT("OSSWASM_INVITE_CODE"));
+	bPrivate = FParse::Param(FCommandLine::Get(), TEXT("WasmOssPrivate")) || FPlatformMisc::GetEnvironmentVariable(TEXT("OSSWASM_PRIVATE")) == TEXT("1");
+	// Without a required ticket anyone knowing the address could connect directly and skip the code.
+	bRequireTicket = bRequireTicket || bPrivate;
 
 	PostLoginHandle = FGameModeEvents::GameModePostLoginEvent.AddUObject(this, &UWasmOssServerSubsystem::OnPostLogin);
 	LogoutHandle = FGameModeEvents::GameModeLogoutEvent.AddUObject(this, &UWasmOssServerSubsystem::OnLogout);
@@ -247,6 +251,14 @@ void UWasmOssServerSubsystem::TryRegister()
 	{
 		Body->SetStringField(TEXT("mode"), ListedMode);
 	}
+	if (bPrivate)
+	{
+		Body->SetBoolField(TEXT("private"), true);
+	}
+	if (!InviteCode.IsEmpty())
+	{
+		Body->SetStringField(TEXT("inviteCode"), InviteCode);
+	}
 
 	TMap<FString, FString> Headers{ { TEXT("Content-Type"), TEXT("application/json") }, { TEXT("x-server-key"), ServerKey } };
 	WasmOssHttp::AddGameHeaders(Headers);
@@ -273,7 +285,8 @@ void UWasmOssServerSubsystem::TryRegister()
 			Self->ServerToken = Json->GetStringField(TEXT("serverToken"));
 			Self->HeartbeatInterval = FMath::Max(1.f, float(Json->GetNumberField(TEXT("heartbeatIntervalSeconds"))));
 			Self->NextActionTime = FPlatformTime::Seconds() + Self->HeartbeatInterval;
-			UE_LOG(LogOssWasm, Log, TEXT("Registered '%s' as %s at %s"), *Name, *Self->ServerId, *Address);
+			Json->TryGetStringField(TEXT("inviteCode"), Self->InviteCode);
+			UE_LOG(LogOssWasm, Log, TEXT("Registered '%s' as %s at %s, invite code %s"), *Name, *Self->ServerId, *Address, *Self->InviteCode);
 		});
 }
 

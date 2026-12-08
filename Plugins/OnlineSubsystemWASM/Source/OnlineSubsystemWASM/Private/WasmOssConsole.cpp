@@ -3,6 +3,8 @@
 //   wasmoss.Servers           list servers (also shown on screen)
 //   wasmoss.Join <n|id>       join server number n from the last list (default 0), or by id
 //   wasmoss.Connect <host[:port]>  direct connect to an address (no backend call, no ticket)
+//   wasmoss.JoinCode <code>   join by invite code (logs in as a guest if needed)
+//   wasmoss.Create [public]   create a game on a managed server (logs in as a guest if needed)
 
 #include "CoreMinimal.h"
 #include "Engine/Engine.h"
@@ -75,6 +77,51 @@ namespace WasmOssConsole
 				Say(TEXT("Join failed: no player controller"), FColor::Red);
 			}
 		});
+	}
+
+	static void Login(UWorld* World, const FString& Name, TFunction<void()>&& Then);
+
+	/** Runs Then once logged in (as a guest if needed): console commands cannot wait between each other. */
+	static void WhenLoggedIn(UWorld* World, TFunction<void(UWorld*, UWasmOssSubsystem*)>&& Then)
+	{
+		UWasmOssSubsystem* Subsystem = Oss(World);
+		if (!Subsystem)
+		{
+			return;
+		}
+		if (Subsystem->IsLoggedIn())
+		{
+			Then(World, Subsystem);
+			return;
+		}
+		TWeakObjectPtr<UWorld> WeakWorld(World);
+		Login(World, FString(), [WeakWorld, Then = MoveTemp(Then)]() mutable
+		{
+			UWorld* W = WeakWorld.Get();
+			UWasmOssSubsystem* S = W ? UWasmOssSubsystem::Get(W) : nullptr;
+			if (S)
+			{
+				Then(W, S);
+			}
+		});
+	}
+
+	/** Callback for the invite-code calls: travel there, or say why not. */
+	static UWasmOssSubsystem::FOnJoinTicket TravelWhenReady(UWorld* World, UWasmOssSubsystem* Subsystem)
+	{
+		TWeakObjectPtr<UWasmOssSubsystem> WeakSubsystem(Subsystem);
+		return [WeakSubsystem](bool bOk, const FString& Address, const FString& Ticket, const FString& Error)
+		{
+			UWasmOssSubsystem* S = WeakSubsystem.Get();
+			UWorld* W = S ? S->GetGameInstance()->GetWorld() : nullptr;
+			if (!bOk || !W)
+			{
+				Say(TEXT("Join failed: ") + Error, FColor::Red);
+				return;
+			}
+			Say(TEXT("Invite code: ") + S->GetInviteCode(), FColor::Green);
+			S->TravelToServer(W->GetFirstPlayerController(), Address, Ticket);
+		};
 	}
 
 	static void ListServers(UWorld* World, TFunction<void()>&& Then = nullptr)
@@ -168,6 +215,27 @@ namespace WasmOssConsole
 			{
 				Say(TEXT("No such server; run wasmoss.Servers first"), FColor::Red);
 			}
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs CmdJoinCode(TEXT("wasmoss.JoinCode"), TEXT("Join by invite code: wasmoss.JoinCode <code>"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const FString Code = Args.Num() > 0 ? Args[0] : FString();
+			WhenLoggedIn(World, [Code](UWorld* W, UWasmOssSubsystem* Subsystem)
+			{
+				Subsystem->JoinByInviteCode(Code, TravelWhenReady(W, Subsystem));
+			});
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs CmdCreate(TEXT("wasmoss.Create"), TEXT("Create a game on a managed server: wasmoss.Create [public]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const bool bPublic = Args.Num() > 0 && Args[0] == TEXT("public");
+			WhenLoggedIn(World, [bPublic](UWorld* W, UWasmOssSubsystem* Subsystem)
+			{
+				Say(TEXT("Creating a game, waiting for its server..."), FColor::White);
+				Subsystem->CreateRoom(bPublic, 0, TravelWhenReady(W, Subsystem));
+			});
 		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs CmdConnect(TEXT("wasmoss.Connect"), TEXT("Direct connect: wasmoss.Connect <host[:port]> (port defaults to 7777)"),

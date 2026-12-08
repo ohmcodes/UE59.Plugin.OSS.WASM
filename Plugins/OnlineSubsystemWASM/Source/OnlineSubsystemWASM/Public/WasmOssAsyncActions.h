@@ -144,6 +144,41 @@ private:
 	FString ServerId;
 };
 
+// ---- Invite codes ----------------------------------------------------------------------------------------------------
+
+UCLASS()
+class ONLINESUBSYSTEMWASM_API UWasmOssInviteAction : public UWasmOssAsyncActionBase
+{
+	GENERATED_BODY()
+
+public:
+	/** Joins the game with this invite code and travels there. Requires login. */
+	UFUNCTION(BlueprintCallable, Category = "OSS WASM", meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject", DisplayName = "Join By Invite Code"))
+	static UWasmOssInviteAction* JoinByInviteCode(UObject* WorldContextObject, APlayerController* PlayerController, const FString& Code);
+
+	/** Starts a dedicated server for this player (managed servers), waits for it and travels there. Share Get Invite Code with friends. */
+	UFUNCTION(BlueprintCallable, Category = "OSS WASM", meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject", DisplayName = "Create Game"))
+	static UWasmOssInviteAction* CreateGame(UObject* WorldContextObject, APlayerController* PlayerController, bool bPublic, int32 MaxPlayers);
+
+	UPROPERTY(BlueprintAssignable)
+	FWasmOssJoinPin OnSuccess;
+
+	UPROPERTY(BlueprintAssignable)
+	FWasmOssJoinPin OnFailure;
+
+	virtual void Activate() override;
+
+protected:
+	virtual void Fail(const FString& Error) override;
+
+private:
+	TWeakObjectPtr<APlayerController> PlayerController;
+	FString Code;
+	bool bCreate = false;
+	bool bPublic = false;
+	int32 MaxPlayers = 0;
+};
+
 // ---- Submit Score ----------------------------------------------------------------------------------------------------
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FWasmOssScorePin, const FWasmOssLeaderboardEntry&, Entry, bool, bImproved, const FString&, Error);

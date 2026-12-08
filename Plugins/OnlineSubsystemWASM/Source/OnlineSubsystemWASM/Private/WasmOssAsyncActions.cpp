@@ -175,6 +175,77 @@ void UWasmOssJoinServerAction::Fail(const FString& Error)
 	OnFailure.Broadcast(FString(), Error);
 }
 
+// ---- Invite codes ----------------------------------------------------------------------------------------------------
+
+UWasmOssInviteAction* UWasmOssInviteAction::JoinByInviteCode(UObject* WorldContextObject, APlayerController* PlayerController, const FString& Code)
+{
+	UWasmOssInviteAction* Action = MakeAction<UWasmOssInviteAction>(WorldContextObject);
+	Action->WorldContext = WorldContextObject;
+	Action->PlayerController = PlayerController;
+	Action->Code = Code;
+	return Action;
+}
+
+UWasmOssInviteAction* UWasmOssInviteAction::CreateGame(UObject* WorldContextObject, APlayerController* PlayerController, bool bPublic, int32 MaxPlayers)
+{
+	UWasmOssInviteAction* Action = MakeAction<UWasmOssInviteAction>(WorldContextObject);
+	Action->WorldContext = WorldContextObject;
+	Action->PlayerController = PlayerController;
+	Action->bCreate = true;
+	Action->bPublic = bPublic;
+	Action->MaxPlayers = MaxPlayers;
+	return Action;
+}
+
+void UWasmOssInviteAction::Activate()
+{
+	UWasmOssSubsystem* Subsystem = GetSubsystemOrFail();
+	if (!Subsystem)
+	{
+		return;
+	}
+	if (!PlayerController.IsValid())
+	{
+		PlayerController = UGameplayStatics::GetPlayerController(WorldContext.Get(), 0);
+	}
+	TWeakObjectPtr<UWasmOssInviteAction> WeakThis(this);
+	TWeakObjectPtr<UWasmOssSubsystem> WeakSubsystem(Subsystem);
+	UWasmOssSubsystem::FOnJoinTicket Done = [WeakThis, WeakSubsystem](bool bSuccess, const FString& Address, const FString& Ticket, const FString& Error)
+	{
+		UWasmOssInviteAction* Self = WeakThis.Get();
+		if (!Self)
+		{
+			return;
+		}
+		if (!bSuccess)
+		{
+			Self->OnFailure.Broadcast(FString(), Error);
+		}
+		else if (!WeakSubsystem.IsValid() || !WeakSubsystem->TravelToServer(Self->PlayerController.Get(), Address, Ticket))
+		{
+			Self->OnFailure.Broadcast(Address, TEXT("No player controller to travel with"));
+		}
+		else
+		{
+			Self->OnSuccess.Broadcast(Address, FString());
+		}
+		Self->SetReadyToDestroy();
+	};
+	if (bCreate)
+	{
+		Subsystem->CreateRoom(bPublic, MaxPlayers, MoveTemp(Done));
+	}
+	else
+	{
+		Subsystem->JoinByInviteCode(Code, MoveTemp(Done));
+	}
+}
+
+void UWasmOssInviteAction::Fail(const FString& Error)
+{
+	OnFailure.Broadcast(FString(), Error);
+}
+
 // ---- Submit Score ----------------------------------------------------------------------------------------------------
 
 UWasmOssSubmitScoreAction* UWasmOssSubmitScoreAction::SubmitScore(UObject* WorldContextObject, const FString& Board, double Score)

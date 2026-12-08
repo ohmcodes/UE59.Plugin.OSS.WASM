@@ -29,6 +29,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FWasmOssOnPlayerVerified, APlayer
  *  -WasmOssRegion=           OSSWASM_REGION                 default "local"
  *  -WasmOssMaxPlayers=       OSSWASM_MAX_PLAYERS            default: the game session's MaxPlayers
  *  -WasmOssRequireTicket     OSSWASM_REQUIRE_TICKET=1       kick players without a valid join ticket
+ *  -WasmOssPrivate           OSSWASM_PRIVATE=1              not in the server list; join with the invite code only (also requires tickets)
+ *  -WasmOssInviteCode=       OSSWASM_INVITE_CODE            invite code to ask for (the backend picks one if empty or taken)
  *  -WasmOssNoRegister                                       don't register (LAN / testing)
  */
 UCLASS()
@@ -51,6 +53,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "OSS WASM|Server")
 	FString GetServerId() const { return ServerId; }
+
+	/** Code players type to join this server (empty until registered). */
+	UFUNCTION(BlueprintPure, Category = "OSS WASM|Server")
+	FString GetInviteCode() const { return InviteCode; }
 
 	/** Backend player id of a connected player whose join ticket was verified (empty if none). */
 	UFUNCTION(BlueprintPure, Category = "OSS WASM|Server")
@@ -112,6 +118,8 @@ private:
 	int32 MaxPlayersOverride = 0;
 	bool bRequireTicket = false;
 	bool bNoRegister = false;
+	bool bPrivate = false;
+	FString InviteCode;
 
 	FString ServerId;
 	FString ServerToken;
