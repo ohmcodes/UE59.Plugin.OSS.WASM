@@ -23,9 +23,39 @@
 #include "WasmOssLocalSave.h"
 #include "WasmOssSettings.h"
 
+#if PLATFORM_WASM
+#include <emscripten/em_asm.h>
+#include <emscripten/threading.h>
+#else
+#include "HAL/PlatformApplicationMisc.h"
+#endif
+
 namespace
 {
 	using FJsonWriter = TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>;
+
+	void CopyToClipboard(const FString& Text)
+	{
+#if PLATFORM_WASM
+		// The engine has no web clipboard. A browser may refuse outside a click or key press (and inside some iframes):
+		// then it is copied on the player's next one.
+		MAIN_THREAD_EM_ASM({
+			var Text = UTF8ToString($0);
+			if (!navigator.clipboard) { return; }
+			navigator.clipboard.writeText(Text).catch(function() {
+				var Retry = function() {
+					removeEventListener('keydown', Retry, true);
+					removeEventListener('pointerdown', Retry, true);
+					navigator.clipboard.writeText(Text).catch(function() {});
+				};
+				addEventListener('keydown', Retry, true);
+				addEventListener('pointerdown', Retry, true);
+			});
+		}, TCHAR_TO_UTF8(*Text));
+#else
+		FPlatformApplicationMisc::ClipboardCopy(*Text);
+#endif
+	}
 
 	FString ToJson(const TSharedRef<FJsonObject>& Object)
 	{
@@ -100,6 +130,19 @@ void UWasmOssSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	LoadLocalState();
 	LoadInstall();
 	UE_LOG(LogOssWasm, Log, TEXT("OSS WASM ready, backend %s"), *GetBackendUrl());
+	if (GEngine)
+	{
+		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UWasmOssSubsystem::HandleNetworkFailure);
+	}
+}
+
+void UWasmOssSubsystem::Deinitialize()
+{
+	if (GEngine)
+	{
+		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+	}
+	Super::Deinitialize();
 }
 
 FString UWasmOssSubsystem::GetBackendUrl() const
@@ -802,6 +845,11 @@ void UWasmOssSubsystem::CreateRoom(bool bPublic, int32 MaxPlayers, FOnJoinTicket
 				return;
 			}
 			Self->InviteCode = Code;
+			if (GetDefault<UWasmOssSettings>()->bCopyInviteCodeToClipboard)
+			{
+				CopyToClipboard(Code);
+				UE_LOG(LogOssWasm, Log, TEXT("Invite code %s copied to the clipboard"), *Code);
+			}
 			Self->PollInviteJoin();
 		});
 }
@@ -879,6 +927,22 @@ void UWasmOssSubsystem::CancelInviteJoin()
 	}
 }
 
+void UWasmOssSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type Type, const FString& Error)
+{
+	if (LastServerAddress.IsEmpty() || (World && World->GetGameInstance() != GetGameInstance()))
+	{
+		return;
+	}
+	const FString Message = FString::Printf(TEXT("Not connected to the game server %s (%s). %s"), *LastServerAddress, ENetworkFailure::ToString(Type),
+		PLATFORM_WASM ? TEXT("Check the relay (-WebRelay) and the backend log.")
+			: TEXT("PC players connect straight to this address over UDP, so it must be reachable from this PC (managed servers: the runner's RUNNER_ADDRESS)."));
+	UE_LOG(LogOssWasm, Warning, TEXT("%s"), *Message);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 30.f, FColor::Red, Message);
+	}
+}
+
 bool UWasmOssSubsystem::TravelToServer(APlayerController* PlayerController, const FString& Address, const FString& Ticket) const
 {
 	if (!PlayerController || Address.IsEmpty())
@@ -888,7 +952,27 @@ bool UWasmOssSubsystem::TravelToServer(APlayerController* PlayerController, cons
 	const FString Option = GetDefault<UWasmOssSettings>()->TicketOptionName;
 	const FString Url = Ticket.IsEmpty() ? Address : FString::Printf(TEXT("%s?%s=%s"), *Address, *Option, *Ticket);
 	UE_LOG(LogOssWasm, Log, TEXT("Travelling to %s"), *Address);
+	LastServerAddress = Address;
 	PlayerController->ClientTravel(Url, TRAVEL_Absolute);
+
+	// An unreachable server gives no sign for a minute or more: say so early.
+	UWasmOssSubsystem* Self = const_cast<UWasmOssSubsystem*>(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(Self, [Self, Address](float)
+	{
+		const UWorld* World = Self->GetGameInstance()->GetWorld();
+		if (Address == Self->LastServerAddress && World && World->GetNetMode() != NM_Client)
+		{
+			const FString Message = FString::Printf(TEXT("Still no answer from the game server %s. %s"), *Address,
+				PLATFORM_WASM ? TEXT("Check the relay (-WebRelay) and the backend log.")
+					: TEXT("PC players connect to this address directly over UDP: it must be reachable from this PC."));
+			UE_LOG(LogOssWasm, Warning, TEXT("%s"), *Message);
+			if (GEngine)
+			{
+				GEngine->AddOnScreenDebugMessage(INDEX_NONE, 30.f, FColor::Red, Message);
+			}
+		}
+		return false;
+	}), 12.f);
 	return true;
 }
 

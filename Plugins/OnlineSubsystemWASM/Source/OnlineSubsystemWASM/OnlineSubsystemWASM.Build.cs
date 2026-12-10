@@ -19,6 +19,7 @@ public class OnlineSubsystemWASM : ModuleRules
 		{
 			// Engine HTTP is used on native platforms (editor, dedicated server). On Wasm it is a null module,
 			// so WasmOssHttp.cpp calls the browser's fetch() instead.
+			"ApplicationCore", // clipboard (invite codes)
 			"HTTP",
 			"Json",
 			"Slate",

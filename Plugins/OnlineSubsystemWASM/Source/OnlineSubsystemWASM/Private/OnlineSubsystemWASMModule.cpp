@@ -68,4 +68,73 @@ FString UWasmOssSettings::GetEffectiveBuildKey() const
 	return PublicSetting(TEXT("WasmOssBuildKey="), TEXT("Build Key"), BuildKey, bWarned);
 }
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, OnlineSubsystemWASM)
+namespace
+{
+	/**
+	 * Web builds reach game servers through a relay named by -WebRelay=. When the backend is that relay, the value follows
+	 * from the Backend URL and Game ID, so it is filled in here: a wrong or missing Game ID in Page Args makes every join
+	 * fail. A relay on another host (e.g. the engine's ws_relay.py) is left alone.
+	 */
+	void PointWebRelayAtBackend()
+	{
+		const UWasmOssSettings* Settings = GetDefault<UWasmOssSettings>();
+		const FString GameId = Settings->GetEffectiveGameId();
+		FString Scheme, Rest;
+		if (GameId.IsEmpty() || !Settings->GetEffectiveBackendUrl().Split(TEXT("://"), &Scheme, &Rest) || Rest.IsEmpty())
+		{
+			return;
+		}
+		const bool bSecure = Scheme.Equals(TEXT("https"), ESearchCase::IgnoreCase);
+		FString Host = Rest, Path;
+		const int32 Slash = Rest.Find(TEXT("/"));
+		if (Slash != INDEX_NONE)
+		{
+			Host = Rest.Left(Slash);
+			Path = Rest.Mid(Slash);
+		}
+		FString HostName = Host;
+		if (!Host.Contains(TEXT(":")))
+		{
+			Host += bSecure ? TEXT(":443") : TEXT(":80");
+		}
+		else
+		{
+			Host.Split(TEXT(":"), &HostName, nullptr);
+		}
+		FString Wanted = (bSecure ? TEXT("wss://") : TEXT("ws://")) + Host + Path;
+		if (GameId != TEXT("default"))
+		{
+			Wanted += TEXT("/g/") + GameId;
+		}
+
+		FString Current;
+		FParse::Value(FCommandLine::Get(), TEXT("WebRelay="), Current);
+		if (Current.IsEmpty())
+		{
+			FCommandLine::Append(*(TEXT(" -WebRelay=") + Wanted));
+			UE_LOG(LogOssWasm, Log, TEXT("Web relay: %s"), *Wanted);
+			return;
+		}
+		FString Before, OtherGame;
+		if (Current.Contains(HostName) && Current.Split(TEXT("/g/"), &Before, &OtherGame) && OtherGame != GameId)
+		{
+			FString CommandLine = FCommandLine::Get();
+			CommandLine.ReplaceInline(*(TEXT("WebRelay=") + Current), *(TEXT("WebRelay=") + Wanted));
+			FCommandLine::Set(*CommandLine);
+			UE_LOG(LogOssWasm, Warning, TEXT("-WebRelay= named game '%s' but Game ID is '%s'. Using %s: fix Page Args."), *OtherGame, *GameId, *Wanted);
+		}
+	}
+}
+
+class FOnlineSubsystemWASMModule : public FDefaultModuleImpl
+{
+public:
+	virtual void StartupModule() override
+	{
+#if PLATFORM_WASM
+		PointWebRelayAtBackend();
+#endif
+	}
+};
+
+IMPLEMENT_MODULE(FOnlineSubsystemWASMModule, OnlineSubsystemWASM)

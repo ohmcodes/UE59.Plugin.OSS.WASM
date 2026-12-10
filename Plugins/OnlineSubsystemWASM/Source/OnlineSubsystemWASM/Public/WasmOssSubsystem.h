@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Containers/Ticker.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "WasmOssHttp.h"
@@ -41,6 +42,7 @@ public:
 	static UWasmOssSubsystem* Get(const UObject* WorldContextObject);
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	// ---- Player ---------------------------------------------------------------------------------------------------
 
@@ -186,6 +188,11 @@ private:
 	void LoadInstall();
 	void SaveInstall() const;
 	void PollInviteJoin();
+	/** Says why a join did not work; the engine otherwise just returns to the default map without a word. */
+	void HandleNetworkFailure(UWorld* World, class UNetDriver* NetDriver, ENetworkFailure::Type Type, const FString& Error);
+	/** Where the last TravelToServer went (host:port). */
+	mutable FString LastServerAddress;
+	FDelegateHandle NetworkFailureHandle;
 	void FinishInviteJoin(bool bSuccess, const FString& Address, const FString& Ticket, const FString& Error);
 	void PollProviderLogin();
 	void FinishProviderLogin(bool bSuccess, const FString& Error);

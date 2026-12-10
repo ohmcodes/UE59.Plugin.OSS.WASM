@@ -47,6 +47,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Backend", meta = (ClampMin = "1", ClampMax = "120"))
 	float RequestTimeoutSeconds = 15.f;
 
+	/** Put the invite code of a game you create on the clipboard, ready to paste to a friend. */
+	UPROPERTY(Config, EditAnywhere, Category = "Invite Codes")
+	bool bCopyInviteCodeToClipboard = true;
+
 	/**
 	 * Offer "Log in with itch.io" in the premade main menu (Button_ItchLogin). Only decides which button the menu shows;
 	 * the real switch is on the backend (ITCH_CLIENT_ID), which the menu also checks.

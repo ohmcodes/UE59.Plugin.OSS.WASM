@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **Create Game** puts the invite code on the clipboard (setting *Invite Codes > Copy Invite Code To Clipboard*, web builds too).
+- A failed join now says which address could not be reached (log and on screen).
+- Web builds fill in `-WebRelay=` from the Backend URL and Game ID, and correct a wrong Game ID in it. A relay on another host is left alone.
 - Invite codes: `JoinByInviteCode`, `CreateRoom` (managed servers), `GetInviteCode`, `CancelInviteJoin`; Blueprint nodes **Join By Invite Code** and **Create Game**; console `wasmoss.JoinCode`, `wasmoss.Create`.
 - Dedicated server: `-WasmOssPrivate` (hidden from the list, requires tickets), `-WasmOssInviteCode=`, `GetInviteCode()`; the code is logged on registration.
 - `TravelToAddress` is no longer `const` (it clears the invite code).
