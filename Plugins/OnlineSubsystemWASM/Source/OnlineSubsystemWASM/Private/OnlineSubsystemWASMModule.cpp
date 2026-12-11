@@ -115,13 +115,15 @@ namespace
 			UE_LOG(LogOssWasm, Log, TEXT("Web relay: %s"), *Wanted);
 			return;
 		}
-		FString Before, OtherGame;
-		if (Current.Contains(HostName) && Current.Split(TEXT("/g/"), &Before, &OtherGame) && OtherGame != GameId)
+		// The backend named as the relay but written differently: a wrong Game ID, or no wss:// (the engine would then
+		// use unencrypted ws:// on an http page such as a local test, which an https proxy refuses).
+		const bool bThisBackend = Current.Contains(Host) || (Current.Contains(HostName) && Current.Contains(TEXT("/g/")));
+		if (bThisBackend && Current != Wanted)
 		{
 			FString CommandLine = FCommandLine::Get();
 			CommandLine.ReplaceInline(*(TEXT("WebRelay=") + Current), *(TEXT("WebRelay=") + Wanted));
 			FCommandLine::Set(*CommandLine);
-			UE_LOG(LogOssWasm, Warning, TEXT("-WebRelay= named game '%s' but Game ID is '%s'. Using %s: fix Page Args."), *OtherGame, *GameId, *Wanted);
+			UE_LOG(LogOssWasm, Warning, TEXT("-WebRelay=%s does not fit the Backend URL and Game ID. Using %s: fix Page Args."), *Current, *Wanted);
 		}
 	}
 }
