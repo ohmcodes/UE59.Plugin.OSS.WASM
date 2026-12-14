@@ -393,6 +393,9 @@ Dedicated server: no player tokens. It sends `X-Game-Id` plus its secret key (`-
 | `GetInviteCode()`, `CancelInviteJoin()` | same names | – |
 | `SubmitScore(Board, Score, cb)` | Submit Score | yes |
 | `GetLeaderboard(Board, Limit, Offset, cb)` | Get Leaderboard | no |
+| `GetLeaderboardPageUrl(Board)` | Get Leaderboard Page Url | no |
+| `LinkProvider(Provider, bMerge, cb)` | Link With Provider | yes |
+| `UnlinkProvider(Provider, cb)` / `GetLinkedProviders(cb)` | Unlink Provider / Get Linked Accounts | yes |
 | `SaveToCloud(Slot, Data, cb)` / `LoadFromCloud(Slot, cb)` | Save Game To Cloud / Load Game From Cloud | yes |
 | `CallBackend(Verb, Path, Json, bWithToken, cb)` | Call Backend | when the route needs it |
 

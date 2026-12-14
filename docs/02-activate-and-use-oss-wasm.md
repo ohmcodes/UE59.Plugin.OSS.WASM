@@ -79,6 +79,9 @@ Right-click in any Blueprint graph and search **OSS WASM**. Every node has **On 
 | **Save Game To Cloud** | Save Game object, Slot | Error |
 | **Load Game From Cloud** | Slot | Save Game object (cast to your class), Error |
 | **Call Backend** | Verb, Path, Json Body, With Player Token | Status, Response Body. For your own endpoints. |
+| **Link With Provider** | Provider (`itch`), Merge | Player, Error. Extra pin **On Conflict** (see below). |
+| **Unlink Provider** | Provider | Error |
+| **Get Linked Accounts** | | Providers (empty = plain guest), Error |
 
 Plain getters (from **Get Game Instance → Get Subsystem → Wasm Oss Subsystem**, or search "OSS WASM"):
 **Is Logged In**, **Get Player**, **Get Backend Url**, and the **On Login Changed** event.
@@ -119,6 +122,23 @@ Login** is on and the backend lists `itch` at `/v1/auth/providers`.
 
 C++: `Subsystem->GetLoginProviders(...)`, `Subsystem->LoginWithProvider(TEXT("itch"), callback)`,
 `Subsystem->CancelProviderLogin()`.
+
+### Linking a guest to itch.io, and going back
+
+Needs a backend with account linking (backend guide 01, section 7); an older one makes Link With Provider fail.
+
+1. Log in (guest), then **Get Linked Accounts** to decide whether to show a Link or an Unlink button.
+2. Link button: **Link With Provider** (`itch`, Merge off). On Success the player keeps the same id and progress.
+3. **On Conflict**: that itch account already has its own progress in this game. Ask the player, then either call it
+   again with **Merge** on (moves the current progress into the itch account, cannot be undone) or use **Login With
+   Provider** to just switch and leave the guest as it is.
+4. Unlink button: **Unlink Provider** (`itch`). The player stays logged in and keeps everything as a guest.
+
+### Public leaderboard page
+
+**Get Leaderboard Page Url** (pure; Board optional) → **Launch URL**. The page highlights the logged-in player's rank.
+Address: `<Backend Url>/leaderboards/<Game ID>`. On a hosted backend the developer switches it on in the portal
+(game > Overview). Each game has its own page.
 
 ## 4. Using it from C++
 

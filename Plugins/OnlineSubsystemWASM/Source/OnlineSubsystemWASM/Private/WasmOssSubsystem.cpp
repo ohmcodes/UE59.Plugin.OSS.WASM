@@ -150,6 +150,22 @@ FString UWasmOssSubsystem::GetBackendUrl() const
 	return GetDefault<UWasmOssSettings>()->GetEffectiveBackendUrl();
 }
 
+FString UWasmOssSubsystem::GetLeaderboardPageUrl(const FString& Board) const
+{
+	const FString GameId = GetDefault<UWasmOssSettings>()->GetEffectiveGameId();
+	FString Url = GetBackendUrl() + TEXT("/leaderboards/") + Encode(GameId.IsEmpty() ? FString(TEXT("default")) : GameId);
+	TArray<FString> Query;
+	if (!Board.IsEmpty())
+	{
+		Query.Add(TEXT("board=") + Encode(Board));
+	}
+	if (!Player.Id.IsEmpty())
+	{
+		Query.Add(TEXT("player=") + Encode(Player.Id));
+	}
+	return Query.Num() ? Url + TEXT("?") + FString::Join(Query, TEXT("&")) : Url;
+}
+
 // ---- Local state -----------------------------------------------------------------------------------------------------
 
 void UWasmOssSubsystem::LoadLocalState()
@@ -606,13 +622,46 @@ void UWasmOssSubsystem::LoginWithProvider(const FString& Provider, FOnLogin&& On
 		LoginAsGuest(FString(), MoveTemp(OnComplete));
 		return;
 	}
-	for (const TCHAR Char : Provider)
+	StartProviderFlow(Provider, false, false, MoveTemp(OnComplete));
+}
+
+namespace
+{
+	/** Provider names go into a URL path. */
+	bool IsProviderName(const FString& Name)
 	{
-		if (!FChar::IsAlnum(Char) && Char != TEXT('-') && Char != TEXT('_'))
+		for (const TCHAR Char : Name)
 		{
-			OnComplete(false, FWasmOssPlayer(), TEXT("Invalid provider name"));
-			return;
+			if (!FChar::IsAlnum(Char) && Char != TEXT('-') && Char != TEXT('_'))
+			{
+				return false;
+			}
 		}
+		return !Name.IsEmpty();
+	}
+}
+
+void UWasmOssSubsystem::LinkProvider(const FString& Provider, bool bMerge, FOnLink&& OnComplete)
+{
+	if (!IsLoggedIn())
+	{
+		OnComplete(false, false, FWasmOssPlayer(), TEXT("Log in before linking an account"));
+		return;
+	}
+	StartProviderFlow(Provider, true, bMerge,
+		[this, Callback = MoveTemp(OnComplete)](bool bSuccess, const FWasmOssPlayer& LinkedPlayer, const FString& Error)
+		{
+			// Run from FinishProviderLogin, so this subsystem is alive.
+			Callback(bSuccess, !bSuccess && bProviderConflict, LinkedPlayer, Error);
+		});
+}
+
+void UWasmOssSubsystem::StartProviderFlow(const FString& Provider, bool bLink, bool bMerge, FOnLogin&& OnComplete)
+{
+	if (!IsProviderName(Provider))
+	{
+		OnComplete(false, FWasmOssPlayer(), TEXT("Invalid provider name"));
+		return;
 	}
 	if (ProviderCallback)
 	{
@@ -620,9 +669,17 @@ void UWasmOssSubsystem::LoginWithProvider(const FString& Provider, FOnLogin&& On
 	}
 	ProviderCallback = MoveTemp(OnComplete);
 	ProviderName = Provider.ToLower();
+	bProviderLink = bLink;
+	bProviderConflict = false;
 
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	if (bLink)
+	{
+		Body->SetBoolField(TEXT("link"), true);
+		Body->SetBoolField(TEXT("merge"), bMerge);
+	}
 	TWeakObjectPtr<UWasmOssSubsystem> WeakThis(this);
-	CallBackend(TEXT("POST"), TEXT("/v1/auth/") + ProviderName + TEXT("/start"), TEXT("{}"), false,
+	CallBackend(TEXT("POST"), TEXT("/v1/auth/") + ProviderName + TEXT("/start"), ToJson(Body), bLink,
 		[WeakThis](const FWasmOssHttpResponse& Response)
 		{
 			UWasmOssSubsystem* Self = WeakThis.Get();
@@ -635,6 +692,13 @@ void UWasmOssSubsystem::LoginWithProvider(const FString& Provider, FOnLogin&& On
 			if (!Json || !Json->TryGetStringField(TEXT("authorizeUrl"), Url) || !Json->TryGetStringField(TEXT("pollId"), Self->ProviderPollId))
 			{
 				Self->FinishProviderLogin(false, DescribeError(Response));
+				return;
+			}
+			bool bLinkAccepted = false;
+			if (Self->bProviderLink && (!Json->TryGetBoolField(TEXT("link"), bLinkAccepted) || !bLinkAccepted))
+			{
+				// An older backend ignores "link" and would silently switch the player to the other account.
+				Self->FinishProviderLogin(false, TEXT("This backend does not support account linking. Update it."));
 				return;
 			}
 			double ExpiresIn = 600.0;
@@ -693,11 +757,20 @@ void UWasmOssSubsystem::PollProviderLogin()
 			Json->TryGetStringField(TEXT("status"), Status);
 			if (Status == TEXT("done"))
 			{
-				const bool bApplied = Self->ApplyLoginJson(Json, Self->ProviderName);
+				// Linking keeps the same player: a guest stays a guest (renewal may still fall back to guest login).
+				const FString PreviousId = Self->Player.Id;
+				const FString PreviousProvider = Self->LoginProvider;
+				bool bApplied = Self->ApplyLoginJson(Json, Self->ProviderName);
+				if (bApplied && Self->bProviderLink && Self->Player.Id == PreviousId)
+				{
+					Self->LoginProvider = PreviousProvider;
+					Self->SaveInstall();
+				}
 				Self->FinishProviderLogin(bApplied, bApplied ? FString() : FString(TEXT("The backend sent an unexpected login answer")));
 			}
-			else if (Status == TEXT("error"))
+			else if (Status == TEXT("error") || Status == TEXT("conflict"))
 			{
+				Self->bProviderConflict = Status == TEXT("conflict");
 				FString Message;
 				Json->TryGetStringField(TEXT("message"), Message);
 				Self->FinishProviderLogin(false, Message.IsEmpty() ? FString(TEXT("Login failed")) : Message);
@@ -725,6 +798,47 @@ void UWasmOssSubsystem::CancelProviderLogin()
 	{
 		FinishProviderLogin(false, TEXT("Cancelled"));
 	}
+}
+
+void UWasmOssSubsystem::UnlinkProvider(const FString& Provider, FOnDone&& OnComplete)
+{
+	if (!IsLoggedIn() || !IsProviderName(Provider))
+	{
+		OnComplete(false, IsLoggedIn() ? TEXT("Invalid provider name") : TEXT("Log in first"));
+		return;
+	}
+	// The device id lets a player who only ever used the provider be found by guest login afterwards.
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("deviceId"), GetDeviceIdForRequests());
+	TWeakObjectPtr<UWasmOssSubsystem> WeakThis(this);
+	CallBackend(TEXT("DELETE"), TEXT("/v1/me/identities/") + Provider.ToLower(), ToJson(Body), true,
+		[WeakThis, Callback = MoveTemp(OnComplete)](const FWasmOssHttpResponse& Response)
+		{
+			UWasmOssSubsystem* Self = WeakThis.Get();
+			if (Self && Response.IsOk())
+			{
+				Self->LoginProvider = TEXT("guest");
+				Self->SaveInstall();
+			}
+			Callback(Response.IsOk(), Response.IsOk() ? FString() : DescribeError(Response));
+		});
+}
+
+void UWasmOssSubsystem::GetLinkedProviders(FOnProviders&& OnComplete)
+{
+	if (!IsLoggedIn())
+	{
+		OnComplete(false, TArray<FString>(), TEXT("Log in first"));
+		return;
+	}
+	CallBackend(TEXT("GET"), TEXT("/v1/me"), FString(), true,
+		[Callback = MoveTemp(OnComplete)](const FWasmOssHttpResponse& Response)
+		{
+			TArray<FString> Names;
+			const TSharedPtr<FJsonObject> Json = Response.IsOk() ? ParseJson(Response.Body) : nullptr;
+			const bool bOk = Json && Json->TryGetStringArrayField(TEXT("linked"), Names);
+			Callback(bOk, Names, bOk ? FString() : DescribeError(Response));
+		});
 }
 
 // ---- Server list -----------------------------------------------------------------------------------------------------

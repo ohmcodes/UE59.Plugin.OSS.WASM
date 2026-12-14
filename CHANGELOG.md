@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- Account linking: **Link With Provider** (On Success / On Conflict / On Failure), **Unlink Provider**, **Get Linked Accounts**. Needs the updated backend.
+- **Get Leaderboard Page Url**: the backend's public leaderboard page for this game, with the player's rank highlighted.
 - **Create Game** puts the invite code on the clipboard (setting *Invite Codes > Copy Invite Code To Clipboard*, web builds too).
 - A failed join now says which address could not be reached (log and on screen).
 - Web builds fill in `-WebRelay=` from the Backend URL and Game ID, and correct a wrong Game ID in it. A relay on another host is left alone.

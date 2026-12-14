@@ -84,6 +84,91 @@ private:
 	FString Provider;
 };
 
+// ---- Link / Unlink accounts ------------------------------------------------------------------------------------------
+
+UCLASS()
+class ONLINESUBSYSTEMWASM_API UWasmOssLinkProviderAction : public UWasmOssAsyncActionBase
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Adds a provider ("itch") to the logged-in player, keeping id and progress. Call it from a button click.
+	 * On Conflict: that account already has its own progress here. Ask the player, then call again with Merge ticked
+	 * (moves the current progress into it, cannot be undone) or use Login With Provider to just switch.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "OSS WASM", meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject", DisplayName = "Link With Provider"))
+	static UWasmOssLinkProviderAction* LinkWithProvider(UObject* WorldContextObject, const FString& Provider, bool bMerge = false);
+
+	UPROPERTY(BlueprintAssignable)
+	FWasmOssLoginPin OnSuccess;
+
+	UPROPERTY(BlueprintAssignable)
+	FWasmOssLoginPin OnConflict;
+
+	UPROPERTY(BlueprintAssignable)
+	FWasmOssLoginPin OnFailure;
+
+	virtual void Activate() override;
+
+protected:
+	virtual void Fail(const FString& Error) override;
+
+private:
+	FString Provider;
+	bool bMerge = false;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWasmOssErrorPin, const FString&, Error);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWasmOssProvidersPin, const TArray<FString>&, Providers, const FString&, Error);
+
+UCLASS()
+class ONLINESUBSYSTEMWASM_API UWasmOssUnlinkProviderAction : public UWasmOssAsyncActionBase
+{
+	GENERATED_BODY()
+
+public:
+	/** Removes the provider from the logged-in player, who stays logged in and keeps all progress as a guest. */
+	UFUNCTION(BlueprintCallable, Category = "OSS WASM", meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject", DisplayName = "Unlink Provider"))
+	static UWasmOssUnlinkProviderAction* UnlinkProvider(UObject* WorldContextObject, const FString& Provider);
+
+	UPROPERTY(BlueprintAssignable)
+	FWasmOssErrorPin OnSuccess;
+
+	UPROPERTY(BlueprintAssignable)
+	FWasmOssErrorPin OnFailure;
+
+	virtual void Activate() override;
+
+protected:
+	virtual void Fail(const FString& Error) override;
+
+private:
+	FString Provider;
+};
+
+UCLASS()
+class ONLINESUBSYSTEMWASM_API UWasmOssGetLinkedProvidersAction : public UWasmOssAsyncActionBase
+{
+	GENERATED_BODY()
+
+public:
+	/** Providers linked to the logged-in player (empty = plain guest): use it to show Link or Unlink. */
+	UFUNCTION(BlueprintCallable, Category = "OSS WASM", meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject", DisplayName = "Get Linked Accounts"))
+	static UWasmOssGetLinkedProvidersAction* GetLinkedAccounts(UObject* WorldContextObject);
+
+	UPROPERTY(BlueprintAssignable)
+	FWasmOssProvidersPin OnSuccess;
+
+	UPROPERTY(BlueprintAssignable)
+	FWasmOssProvidersPin OnFailure;
+
+	virtual void Activate() override;
+
+protected:
+	virtual void Fail(const FString& Error) override;
+};
+
 // ---- Get Server List -------------------------------------------------------------------------------------------------
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWasmOssServersPin, const TArray<FWasmOssServerInfo>&, Servers, const FString&, Error);
@@ -271,7 +356,6 @@ private:
 
 // ---- Save Game To Cloud / Load Game From Cloud -----------------------------------------------------------------------
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWasmOssErrorPin, const FString&, Error);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWasmOssLoadPin, USaveGame*, SaveGame, const FString&, Error);
 
 UCLASS()

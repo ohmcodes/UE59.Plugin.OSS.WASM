@@ -31,7 +31,7 @@ A full sample game (Third Person, web client + dedicated server) is in
 | 10 | [Register a server and test it without packaging (editor exe, console commands)](docs/10-test-without-packaging.md) |
 
 ## Requirements
-- Unreal Engine 5.9 (tested with 5.9 Preview 2 source build), C++ project.
+- Unreal Engine 5.9 (source build; first tested with 5.9 Preview 2), C++ project.
 - An OSSWASM backend (run it locally with `npm run dev` for testing).
 
 ## Building the host project from the command line
@@ -39,7 +39,7 @@ A full sample game (Third Person, web client + dedicated server) is in
 ./scripts/build.ps1                                  # Editor, Win64
 ./scripts/build.ps1 -Target Game -Platform Wasm      # web build (needs the Wasm platform SDK set up)
 ```
-Engine path defaults to `D:\UE5 Source\UE59Prev2_SRC`; set `OSSWASM_ENGINE` to change it. A short summary is written to `scripts/out/*.summary.txt`.
+Engine path defaults to `D:\UE5 Source\UE59_SRC`; set `OSSWASM_ENGINE` to change it. A short summary is written to `scripts/out/*.summary.txt`.
 
 ## License
 MIT

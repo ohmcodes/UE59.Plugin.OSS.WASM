@@ -31,6 +31,7 @@ class ONLINESUBSYSTEMWASM_API UWasmOssSubsystem : public UGameInstanceSubsystem
 public:
 	using FOnDone = TFunction<void(bool bSuccess, const FString& Error)>;
 	using FOnLogin = TFunction<void(bool bSuccess, const FWasmOssPlayer& Player, const FString& Error)>;
+	using FOnLink = TFunction<void(bool bSuccess, bool bConflict, const FWasmOssPlayer& Player, const FString& Error)>;
 	using FOnProviders = TFunction<void(bool bSuccess, const TArray<FString>& Providers, const FString& Error)>;
 	using FOnServers = TFunction<void(bool bSuccess, const TArray<FWasmOssServerInfo>& Servers, const FString& Error)>;
 	using FOnJoinTicket = TFunction<void(bool bSuccess, const FString& Address, const FString& Ticket, const FString& Error)>;
@@ -67,7 +68,20 @@ public:
 	 */
 	void ResumeSession(FOnLogin&& OnComplete);
 
-	/** Stops waiting for a provider login (its callback then reports failure). */
+	/**
+	 * Adds a provider ("itch") to the logged-in player: same player id and progress. Opens the browser like
+	 * LoginWithProvider. bConflict: the provider account already has its own player here; call again with bMerge to move
+	 * the current progress into that player (cannot be undone), or LoginWithProvider to just switch to it.
+	 */
+	void LinkProvider(const FString& Provider, bool bMerge, FOnLink&& OnComplete);
+
+	/** Removes a provider from the logged-in player, who keeps all progress and can be opened as a guest on this device. */
+	void UnlinkProvider(const FString& Provider, FOnDone&& OnComplete);
+
+	/** Providers linked to the logged-in player, e.g. ["itch"]. Empty for a plain guest. */
+	void GetLinkedProviders(FOnProviders&& OnComplete);
+
+	/** Stops waiting for a provider login or link (its callback then reports failure). */
 	void CancelProviderLogin();
 
 	UFUNCTION(BlueprintPure, Category = "OSS WASM")
@@ -127,6 +141,13 @@ public:
 	FString GetInviteCode() const { return InviteCode; }
 
 	// ---- Leaderboards ---------------------------------------------------------------------------------------------
+
+	/**
+	 * Web address of the backend's public leaderboard page for this game, with the logged-in player's rank shown.
+	 * Open it with Launch URL. Board empty = the first one. Hosted backends: switch the page on in the portal.
+	 */
+	UFUNCTION(BlueprintPure, Category = "OSS WASM")
+	FString GetLeaderboardPageUrl(const FString& Board) const;
 
 	void SubmitScore(const FString& Board, double Score, FOnScore&& OnComplete);
 	void GetLeaderboard(const FString& Board, int32 Limit, int32 Offset, FOnLeaderboard&& OnComplete);
@@ -194,6 +215,8 @@ private:
 	mutable FString LastServerAddress;
 	FDelegateHandle NetworkFailureHandle;
 	void FinishInviteJoin(bool bSuccess, const FString& Address, const FString& Ticket, const FString& Error);
+	/** Shared by login and link: asks the backend for the authorize page, opens it and polls for the result. */
+	void StartProviderFlow(const FString& Provider, bool bLink, bool bMerge, FOnLogin&& OnComplete);
 	void PollProviderLogin();
 	void FinishProviderLogin(bool bSuccess, const FString& Error);
 
@@ -209,6 +232,9 @@ private:
 	FString ProviderPollId;
 	double ProviderDeadline = 0.0;
 	bool bProviderPollInFlight = false;
+	bool bProviderLink = false;
+	/** The last link ended because the provider account belongs to another player. */
+	bool bProviderConflict = false;
 	FTSTicker::FDelegateHandle ProviderTicker;
 
 	TSet<FString> KnownUnlocked;

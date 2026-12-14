@@ -91,6 +91,95 @@ void UWasmOssLoginWithProviderAction::Fail(const FString& Error)
 	OnFailure.Broadcast(FWasmOssPlayer(), Error);
 }
 
+// ---- Link / Unlink accounts ------------------------------------------------------------------------------------------
+
+UWasmOssLinkProviderAction* UWasmOssLinkProviderAction::LinkWithProvider(UObject* WorldContextObject, const FString& Provider, bool bMerge)
+{
+	UWasmOssLinkProviderAction* Action = MakeAction<UWasmOssLinkProviderAction>(WorldContextObject);
+	Action->WorldContext = WorldContextObject;
+	Action->Provider = Provider;
+	Action->bMerge = bMerge;
+	return Action;
+}
+
+void UWasmOssLinkProviderAction::Activate()
+{
+	if (UWasmOssSubsystem* Subsystem = GetSubsystemOrFail())
+	{
+		TWeakObjectPtr<UWasmOssLinkProviderAction> WeakThis(this);
+		Subsystem->LinkProvider(Provider, bMerge, [WeakThis](bool bSuccess, bool bConflict, const FWasmOssPlayer& Player, const FString& Error)
+		{
+			if (UWasmOssLinkProviderAction* Self = WeakThis.Get())
+			{
+				(bSuccess ? Self->OnSuccess : bConflict ? Self->OnConflict : Self->OnFailure).Broadcast(Player, Error);
+				Self->SetReadyToDestroy();
+			}
+		});
+	}
+}
+
+void UWasmOssLinkProviderAction::Fail(const FString& Error)
+{
+	OnFailure.Broadcast(FWasmOssPlayer(), Error);
+}
+
+UWasmOssUnlinkProviderAction* UWasmOssUnlinkProviderAction::UnlinkProvider(UObject* WorldContextObject, const FString& Provider)
+{
+	UWasmOssUnlinkProviderAction* Action = MakeAction<UWasmOssUnlinkProviderAction>(WorldContextObject);
+	Action->WorldContext = WorldContextObject;
+	Action->Provider = Provider;
+	return Action;
+}
+
+void UWasmOssUnlinkProviderAction::Activate()
+{
+	if (UWasmOssSubsystem* Subsystem = GetSubsystemOrFail())
+	{
+		TWeakObjectPtr<UWasmOssUnlinkProviderAction> WeakThis(this);
+		Subsystem->UnlinkProvider(Provider, [WeakThis](bool bSuccess, const FString& Error)
+		{
+			if (UWasmOssUnlinkProviderAction* Self = WeakThis.Get())
+			{
+				(bSuccess ? Self->OnSuccess : Self->OnFailure).Broadcast(Error);
+				Self->SetReadyToDestroy();
+			}
+		});
+	}
+}
+
+void UWasmOssUnlinkProviderAction::Fail(const FString& Error)
+{
+	OnFailure.Broadcast(Error);
+}
+
+UWasmOssGetLinkedProvidersAction* UWasmOssGetLinkedProvidersAction::GetLinkedAccounts(UObject* WorldContextObject)
+{
+	UWasmOssGetLinkedProvidersAction* Action = MakeAction<UWasmOssGetLinkedProvidersAction>(WorldContextObject);
+	Action->WorldContext = WorldContextObject;
+	return Action;
+}
+
+void UWasmOssGetLinkedProvidersAction::Activate()
+{
+	if (UWasmOssSubsystem* Subsystem = GetSubsystemOrFail())
+	{
+		TWeakObjectPtr<UWasmOssGetLinkedProvidersAction> WeakThis(this);
+		Subsystem->GetLinkedProviders([WeakThis](bool bSuccess, const TArray<FString>& Providers, const FString& Error)
+		{
+			if (UWasmOssGetLinkedProvidersAction* Self = WeakThis.Get())
+			{
+				(bSuccess ? Self->OnSuccess : Self->OnFailure).Broadcast(Providers, Error);
+				Self->SetReadyToDestroy();
+			}
+		});
+	}
+}
+
+void UWasmOssGetLinkedProvidersAction::Fail(const FString& Error)
+{
+	OnFailure.Broadcast(TArray<FString>(), Error);
+}
+
 // ---- Get Server List -------------------------------------------------------------------------------------------------
 
 UWasmOssGetServerListAction* UWasmOssGetServerListAction::GetServerList(UObject* WorldContextObject, const FString& Region, bool bIncludeFull)
